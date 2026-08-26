@@ -17,10 +17,11 @@ export async function PATCH(
 ): Promise<NextResponse> {
   try {
     await connectDB();
-    await requireStudent(request);
+    const user = await requireStudent(request);
     const { id } = await params;
-    const body = await request.json();
-    const { action } = body;
+    if (!/^[a-f\d]{24}$/i.test(id)) throw ApiError.badRequest('Invalid session id.');
+    const body = await request.json().catch(() => ({}));
+    const action = body?.action;
 
     if (!action || !['accept_proposal', 'cancel'].includes(action)) {
       throw ApiError.badRequest('Action must be "accept_proposal" or "cancel".');
@@ -29,9 +30,9 @@ export async function PATCH(
     let result;
     if (action === 'accept_proposal') {
       // Student accepts the faculty-proposed alternative time — confirm session
-      result = await sessionService.acceptProposal(id);
+      result = await sessionService.acceptProposal(id, user.userId);
     } else {
-      result = await sessionService.cancelSession(id);
+      result = await sessionService.cancelSession(id, user.userId);
     }
 
     return successResponse(result, {

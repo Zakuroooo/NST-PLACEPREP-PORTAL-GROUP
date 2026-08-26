@@ -17,6 +17,7 @@ export { default as Notification } from './Notification';
 export { default as InterviewExperience } from './InterviewExperience';
 export { default as FacultyInvite } from './FacultyInvite';
 export { default as Message } from './Message';
+export { default as FeatureFlag } from './FeatureFlag';
 // --- Phase 1: new models ---
 export { default as Topic } from './Topic';
 export { default as CurriculumTopic } from './CurriculumTopic';
@@ -36,6 +37,7 @@ export type { ISessionBooking } from './SessionBooking';
 export type { INotification } from './Notification';
 export type { IInterviewExperience } from './InterviewExperience';
 export type { IFacultyInvite } from './FacultyInvite';
+export type { IFeatureFlag, FeaturePortal } from './FeatureFlag';
 // --- Phase 1: new model interfaces ---
 export type { ITopic } from './Topic';
 export type { ICurriculumTopic } from './CurriculumTopic';

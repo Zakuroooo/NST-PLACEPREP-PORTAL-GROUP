@@ -1,8 +1,11 @@
 "use client";
+import { FeatureGate } from "@/lib/features";
+import { PageHeader } from "@/components/ui";
 import { useRouter } from "next/navigation";
 import { Bell, CheckCheck, Trophy, BarChart, Zap, CheckCircle, BellRing, FileText, Target, Star } from "lucide-react";
 import { toast } from "sonner";
 import { useNotifications, markNotificationRead, markAllNotificationsRead } from "@/lib/hooks";
+import { usePageTitle } from "@/lib/use-page-title";
 
 type AppNotification = {
   id: string;
@@ -36,7 +39,7 @@ function NotificationRow({
 }) {
   return (
     <div
-      className={`flex items-start gap-4 px-5 py-4 hover:bg-gray-50 transition-colors cursor-pointer ${
+      className={`flex items-start gap-4 px-5 py-4 hover:bg-gray-50:bg-slate-800/60 transition-colors cursor-pointer ${
         !notification.read ? "bg-blue-50/40" : ""
       }`}
       onClick={() => onMarkRead(notification.id, notification.type ?? '', notification.read)}
@@ -68,7 +71,8 @@ function NotificationRow({
   );
 }
 
-export default function NotificationsPage() {
+function NotificationsPageInner() {
+  usePageTitle("Notifications");
   // SWR — polls every 30s for new notifications, auto-revalidates on focus
   const { data: rawData, isLoading, mutate } = useNotifications();
 
@@ -97,7 +101,7 @@ export default function NotificationsPage() {
       case 'badge':      return '/leaderboard';
       case 'xp':         return '/leaderboard';
       case 'roadmap':    return '/roadmap';
-      case 'experience': return '/experiences';
+      case 'experience': return '/submit';
       case 'question':   return '/practice';
       default:           return '';
     }
@@ -135,71 +139,81 @@ export default function NotificationsPage() {
 
   return (
     <div className="max-w-2xl mx-auto">
-      {/* Page header */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center">
-            <Bell className="w-5 h-5 text-blue-600" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">Notifications</h1>
-            <p className="text-sm text-gray-500">
-              {unreadCount > 0 ? `${unreadCount} unread` : "All caught up"}
-            </p>
-          </div>
-        </div>
-
-        {unreadCount > 0 && (
-          <button
-            onClick={handleMarkAllRead}
-            className="flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium transition-colors"
-          >
-            <CheckCheck className="w-4 h-4" /> Mark all read
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Notifications"
+        subtitle={unreadCount > 0 ? `${unreadCount} unread — click any to mark read` : "You're all caught up"}
+        actions={
+          unreadCount > 0 ? (
+            <button
+              onClick={handleMarkAllRead}
+              className="flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50:bg-slate-800/60 transition-colors"
+            >
+              <CheckCheck className="w-4 h-4 text-emerald-500" /> Mark all read
+            </button>
+          ) : undefined
+        }
+      />
 
       {/* Notification list */}
       <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-        {/* Unread section */}
-        {grouped.unread.length > 0 && (
-          <div>
-            <div className="px-5 py-2.5 bg-gray-50 border-b border-gray-100">
-              <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">
-                New · {grouped.unread.length}
-              </span>
-            </div>
-            <div className="divide-y divide-gray-50">
-              {grouped.unread.map((n) => (
-                <NotificationRow key={n.id} notification={n} onMarkRead={handleMarkRead} />
-              ))}
-            </div>
+        {/* LOADING FIX: the old code rendered the empty state while the first
+            fetch was in flight — every visit flashed "All caught up" before
+            content appeared. Show skeletons instead. */}
+        {isLoading && notifications.length === 0 ? (
+          <div className="divide-y divide-gray-50">
+            {[...Array(5)].map((_, i) => (
+              <div key={i} className="flex items-start gap-4 px-5 py-4">
+                <div className="w-10 h-10 bg-gray-100 rounded-xl animate-pulse shrink-0" />
+                <div className="flex-1 space-y-2 py-1">
+                  <div className="h-3.5 w-2/3 bg-gray-100 rounded animate-pulse" />
+                  <div className="h-3 w-1/3 bg-gray-50 rounded animate-pulse" />
+                </div>
+              </div>
+            ))}
           </div>
-        )}
+        ) : (
+          <>
+          {/* Unread section */}
+          {grouped.unread.length > 0 && (
+            <div>
+              <div className="px-5 py-2.5 bg-gray-50 border-b border-gray-100">
+                <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">
+                  New · {grouped.unread.length}
+                </span>
+              </div>
+              <div className="divide-y divide-gray-50">
+                {grouped.unread.map((n) => (
+                  <NotificationRow key={n.id} notification={n} onMarkRead={handleMarkRead} />
+                ))}
+              </div>
+            </div>
+          )}
 
-        {/* Read section */}
-        {grouped.read.length > 0 && (
-          <div>
-            <div className="px-5 py-2.5 bg-gray-50 border-b border-gray-100">
-              <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">
-                Earlier
-              </span>
+          {/* Read section */}
+          {grouped.read.length > 0 && (
+            <div>
+              <div className="px-5 py-2.5 bg-gray-50 border-b border-gray-100">
+                <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">
+                  Earlier
+                </span>
+              </div>
+              <div className="divide-y divide-gray-50">
+                {grouped.read.map((n) => (
+                  <NotificationRow key={n.id} notification={n} onMarkRead={handleMarkRead} />
+                ))}
+              </div>
             </div>
-            <div className="divide-y divide-gray-50">
-              {grouped.read.map((n) => (
-                <NotificationRow key={n.id} notification={n} onMarkRead={handleMarkRead} />
-              ))}
-            </div>
-          </div>
-        )}
+          )}
 
-        {/* Empty state */}
-        {notifications.length === 0 && (
-          <div className="py-20 text-center">
-            <div className="flex justify-center mb-4 text-gray-300"><BellRing className="w-16 h-16" /></div>
-            <div className="font-semibold text-gray-700">No notifications yet</div>
-            <div className="text-sm text-gray-400 mt-1">We&apos;ll notify you about your roadmap, badges, and new questions</div>
-          </div>
+          {/* Empty state */}
+          {notifications.length === 0 && (
+            <div className="py-20 text-center">
+              <div className="flex justify-center mb-4 text-gray-300"><BellRing className="w-16 h-16" /></div>
+              <div className="font-semibold text-gray-700">No notifications yet</div>
+              <div className="text-sm text-gray-400 mt-1">We&apos;ll notify you about your roadmap, badges, and new questions</div>
+            </div>
+          )}
+          </>
         )}
       </div>
 
@@ -207,5 +221,14 @@ export default function NotificationsPage() {
         Click a notification to mark it as read
       </p>
     </div>
+  );
+}
+
+// Admin feature-toggle gate (Feature Controls → student.notifications)
+export default function NotificationsPageGate() {
+  return (
+    <FeatureGate feature="student.notifications" title="Notifications">
+      <NotificationsPageInner  />
+    </FeatureGate>
   );
 }

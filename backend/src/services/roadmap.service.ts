@@ -30,6 +30,8 @@ export interface RoadmapWeekDraft {
   questionBreakdown: { dsa: number; aptitude: number; coreCs: number; hr: number };
   /** 'company' = questions linked to this company; 'generic' = shared null-slug pool */
   poolSource?: 'company' | 'generic';
+  /** Difficulty emphasis for this week (derived from the student's level) */
+  difficultyFocus?: 'easy' | 'mixed' | 'hard';
 }
 
 // Non-Coding round types that have a corresponding null-slug generic pool.
@@ -55,6 +57,32 @@ export const roadmapService = {
   }): Promise<RoadmapWeekDraft[]> {
     const { companySlug, targetRole, prepWeeks, topicSelfRatings } = params;
     const { questionsPerWeek } = getRoadmapParams(prepWeeks);
+
+    // ── Student level detection (3-level onboarding maps to ratings 3/6/9) ──
+    // Beginner → early weeks emphasise Easy questions to build momentum;
+    // Intermediate → pure frequency order; Advanced → later weeks skew Hard.
+    const ratingValues = Object.values(topicSelfRatings ?? {});
+    const avgRating = ratingValues.length
+      ? ratingValues.reduce((a, b) => a + b, 0) / ratingValues.length
+      : 5;
+    const level: 'beginner' | 'intermediate' | 'advanced' =
+      avgRating <= 4.5 ? 'beginner' : avgRating >= 7 ? 'advanced' : 'intermediate';
+
+    /** Difficulty emphasis for a given week index (0-based). */
+    const difficultyFocusFor = (weekIdx: number): {
+      preference?: 'easy_first' | 'hard_first';
+      focus: 'easy' | 'mixed' | 'hard';
+    } => {
+      if (level === 'beginner') {
+        const firstHalf = weekIdx < Math.ceil(prepWeeks / 2);
+        return { preference: firstHalf ? 'easy_first' : undefined, focus: firstHalf ? 'easy' : 'mixed' };
+      }
+      if (level === 'advanced') {
+        const secondHalf = weekIdx >= Math.floor(prepWeeks / 2);
+        return { preference: secondHalf ? 'hard_first' : undefined, focus: secondHalf ? 'hard' : 'mixed' };
+      }
+      return { focus: 'mixed' };
+    };
 
     // Get role-specific topics (falls back to flat topicFrequency automatically)
     const roleTopics = await companyRepository.findRoleTopics(companySlug, targetRole);
@@ -84,6 +112,7 @@ export const roadmapService = {
       const topicMeta = topTopics[i];
       let questionIds: mongoose.Types.ObjectId[] = [];
       const breakdown = { dsa: 0, aptitude: 0, coreCs: 0, hr: 0 };
+      const { preference, focus } = difficultyFocusFor(i);
 
       try {
         const { questions } = await questionRepository.findMany({
@@ -91,6 +120,7 @@ export const roadmapService = {
           topic: topicName,
           excludeIds: [...usedIds],
           limit: questionsPerWeek,
+          difficultyPreference: preference,
         });
         questionIds = questions.map(q => q._id as mongoose.Types.ObjectId);
         questionIds.forEach(id => usedIds.add(id.toString()));
@@ -120,6 +150,7 @@ export const roadmapService = {
         rationaleScore: topicMeta?.rationaleScore ?? 0,
         questionBreakdown: breakdown,
         poolSource: 'company' as const,
+        difficultyFocus: focus,
       });
     }
 

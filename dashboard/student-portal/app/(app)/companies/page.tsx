@@ -1,13 +1,19 @@
 "use client";
+import { CompanyLogo } from "@/components/ui";
+import { FeatureGate } from "@/lib/features";
+import { PageHeader } from "@/components/ui";
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Search, ChevronRight, Plus, Check, XCircle } from "lucide-react";
 import { useCompanies, useRoadmap } from "@/lib/hooks";
 import AddToRoadmapModal from "@/components/modals/AddToRoadmapModal";
 import ErrorState from "@/components/ErrorState";
+import { usePageTitle } from "@/lib/use-page-title";
 
-// BUG-FIX B2: corrected labels ("Indian Service" not "Service") and order
-const FILTERS = ["All", "FAANG", "Product", "Service", "Startup"] as const;
+// FIX: chips now cover EVERY category in the Company model enum
+// (maang | product | service | startup | bfsi | other) — BFSI/Other companies
+// were previously unreachable except through "All".
+const FILTERS = ["All", "FAANG", "Product", "Service", "Startup", "BFSI", "Other"] as const;
 type Filter = typeof FILTERS[number];
 
 type Company = {
@@ -22,7 +28,8 @@ type Company = {
   topTopic?: string;
 };
 
-export default function CompaniesPage() {
+function CompaniesPageInner() {
+  usePageTitle("Company Intel");
   const [activeFilter, setActiveFilter] = useState<Filter>("All");
   const [search, setSearch] = useState("");
   const [modalCompany, setModalCompany] = useState<Company | null>(null);
@@ -31,6 +38,13 @@ export default function CompaniesPage() {
 
   // BUG-FIX B1: reset visible count whenever filter or search changes
   useEffect(() => { setVisibleCount(100); }, [activeFilter, search]);
+
+  // Cleanup for the limit-toast timer (prevents setState-after-unmount)
+  useEffect(() => {
+    if (!showLimitToast) return;
+    const t = setTimeout(() => setShowLimitToast(false), 3000);
+    return () => clearTimeout(t);
+  }, [showLimitToast]);
 
   // Real API data
   const { data: companiesData, isLoading, error, mutate } = useCompanies();
@@ -45,14 +59,25 @@ export default function CompaniesPage() {
   );
 
 
-  // Category mapping from API → filter
+  // Category mapping from API → filter chips
   const categoryMatch = (co: Company): string[] => {
     const cat = (co.category ?? co.type ?? "").toLowerCase();
-    if (cat.includes("faang") || cat === "maang") return ["FAANG"];
-    if (cat.includes("product")) return ["Product"];
-    if (cat.includes("startup")) return ["Startup"];
-    if (cat.includes("service")) return ["Service"]; // BUG-FIX B2: match renamed chip
+    if (cat === "maang" || cat.includes("faang")) return ["FAANG"];
+    if (cat === "product") return ["Product"];
+    if (cat === "startup") return ["Startup"];
+    if (cat === "service") return ["Service"];
+    if (cat === "bfsi") return ["BFSI"];
+    if (cat === "other" || cat === "") return ["Other"];
     return [];
+  };
+
+  // Title-cased display label for the card subtitle ("bfsi" → "BFSI")
+  const prettyCategory = (co: Company): string => {
+    const raw = (co.category ?? co.type ?? "").toLowerCase();
+    if (!raw) return "";
+    if (raw === "maang" || raw === "faang") return "FAANG";
+    if (raw === "bfsi") return "BFSI";
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
   };
 
   const filtered = allCompanies.filter((c) => {
@@ -65,7 +90,6 @@ export default function CompaniesPage() {
     if (inRoadmap) return;
     if (roadmapSlugs.length >= 5) {
       setShowLimitToast(true);
-      setTimeout(() => setShowLimitToast(false), 3000);
       return;
     }
     setModalCompany(co);
@@ -77,10 +101,7 @@ export default function CompaniesPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold text-gray-900 mb-1">Explore Companies</h1>
-      <p className="text-sm text-gray-500 mb-6">
-        View interview intel, round structure, and real questions. Add companies to your roadmap to track prep.
-      </p>
+      <PageHeader title="Explore Companies" subtitle="Interview intel, round structures and real questions for every target company. Add them to your roadmap to start tracking." />
 
       {/* Search */}
       <div className="relative mb-4">
@@ -103,7 +124,7 @@ export default function CompaniesPage() {
             className={`text-sm font-medium px-4 py-1.5 rounded-full border transition-colors ${
               activeFilter === f
                 ? "bg-gray-900 text-white border-gray-900"
-                : "bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
+                : "bg-white text-gray-700 border-gray-300 hover:bg-gray-50:bg-slate-800/60"
             }`}
           >
             {f}
@@ -142,16 +163,10 @@ export default function CompaniesPage() {
               >
                 {/* Header */}
                 <div className="flex items-center gap-3 mb-4">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`https://www.google.com/s2/favicons?sz=64&domain=${co.slug.toLowerCase()}.com`}
-                    alt={co.name}
-                    className="w-10 h-10 rounded-lg shrink-0 object-contain bg-white border border-gray-100 p-1"
-                    onError={(e) => { (e.target as HTMLImageElement).src = "https://www.google.com/s2/favicons?sz=64&domain=example.com"; }}
-                  />
+<CompanyLogo name={co.slug.toLowerCase()} size={32} />
                   <div className="flex-1 min-w-0">
                     <div className="font-semibold text-gray-900 text-sm truncate">{co.name}</div>
-                    <div className="text-xs text-gray-400">{co.category ?? co.type}</div>
+                    <div className="text-xs text-gray-400">{prettyCategory(co)}</div>
                   </div>
                   {inRoadmap && (
                     <span className="text-[10px] font-bold text-green-600 bg-green-50 border border-green-200 rounded-full px-1.5 py-0.5 shrink-0">
@@ -179,7 +194,7 @@ export default function CompaniesPage() {
                     className={`flex items-center gap-1 text-xs font-semibold px-3 py-2 rounded-lg transition-colors border ${
                       inRoadmap
                         ? "border-green-200 bg-green-50 text-green-600 cursor-default"
-                        : "border-gray-300 text-gray-700 hover:bg-gray-50"
+                        : "border-gray-300 text-gray-700 hover:bg-gray-50:bg-slate-800/60"
                     }`}
                   >
                     {inRoadmap ? (
@@ -207,7 +222,7 @@ export default function CompaniesPage() {
         <div className="flex justify-center mt-6">
           <button
             onClick={() => setVisibleCount(v => v + 100)}
-            className="text-sm font-medium px-5 py-2 rounded-full border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
+            className="text-sm font-medium px-5 py-2 rounded-full border border-gray-300 bg-white text-gray-700 hover:bg-gray-50:bg-slate-800/60 transition-colors"
           >
             Load 100 more
           </button>
@@ -238,5 +253,14 @@ export default function CompaniesPage() {
         </div>
       )}
     </div>
+  );
+}
+
+// Admin feature-toggle gate (Feature Controls → student.companies)
+export default function CompaniesPageGate() {
+  return (
+    <FeatureGate feature="student.companies" title="Company Intel">
+      <CompaniesPageInner  />
+    </FeatureGate>
   );
 }

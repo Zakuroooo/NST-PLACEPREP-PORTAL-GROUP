@@ -154,9 +154,14 @@ export const sessionService = {
     return updated;
   },
 
-  async completeSession(sessionId: string, rating?: number) {
+  /**
+   * Mark a session completed. SECURITY: callerId (when provided) must be the
+   * session's student — prevents one student from mutating another's booking.
+   */
+  async completeSession(sessionId: string, rating?: number, callerId?: string) {
     const session = await sessionRepository.findById(sessionId);
     if (!session) throw ApiError.notFound('Session');
+    if (callerId && session.studentId.toString() !== callerId) throw ApiError.forbidden();
 
     return sessionRepository.updateById(sessionId, {
       status: 'completed',
@@ -164,10 +169,12 @@ export const sessionService = {
     });
   },
 
-  /** Student accepts a faculty-proposed alternative time → confirm with meet link */
-  async acceptProposal(sessionId: string) {
+  /** Student accepts a faculty-proposed alternative time → confirm with meet link.
+   *  SECURITY: studentId must own this booking. */
+  async acceptProposal(sessionId: string, studentId: string) {
     const session = await sessionRepository.findById(sessionId);
     if (!session) throw ApiError.notFound('Session');
+    if (session.studentId.toString() !== studentId) throw ApiError.forbidden('You can only manage your own sessions.');
 
     const meetLink = generateJitsiLink(sessionId);
     const updated = await sessionRepository.updateById(sessionId, {
@@ -189,10 +196,12 @@ export const sessionService = {
     return updated;
   },
 
-  /** Student cancels their own session request */
-  async cancelSession(sessionId: string) {
+  /** Student cancels their own session request.
+   *  SECURITY: studentId must own this booking. */
+  async cancelSession(sessionId: string, studentId: string) {
     const session = await sessionRepository.findById(sessionId);
     if (!session) throw ApiError.notFound('Session');
+    if (session.studentId.toString() !== studentId) throw ApiError.forbidden('You can only cancel your own sessions.');
 
     return sessionRepository.updateById(sessionId, { status: 'cancelled' });
   },

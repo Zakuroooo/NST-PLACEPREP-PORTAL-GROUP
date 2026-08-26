@@ -17,6 +17,13 @@ export const questionRepository = {
     minFrequency?: number;  // BUG-R4 FIX: frequency threshold filter
     targetRole?: string;    // Phase 2: filter by role (array-contains match on targetRoles[])
     excludeIds?: string[];  // exclude already-assigned question IDs (prevents cross-week duplicates)
+    /**
+     * Difficulty ordering hint used by the roadmap builder:
+     *   'easy_first' → Easy questions before Medium/Hard (beginners build momentum)
+     *   'hard_first' → Hard questions before Easy/Medium (advanced students stay challenged)
+     * Frequency score remains the primary sort inside each difficulty band.
+     */
+    difficultyPreference?: 'easy_first' | 'hard_first';
     page?: number;
     limit?: number;
   }): Promise<{ questions: IQuestion[]; total: number }> {
@@ -48,16 +55,38 @@ export const questionRepository = {
     const limit = filter.limit || 20;
     const skip = (page - 1) * limit;
 
+    // Alphabetical sort would give Easy < Hard < Medium, so difficulty ordering
+    // is applied in JS with an explicit rank. We over-fetch then slice to keep
+    // pagination totals untouched.
+    const DIFF_RANK: Record<string, number> = { Easy: 0, Medium: 1, Hard: 2 };
+    const wantsDifficultySort = !!filter.difficultyPreference;
+    const fetchLimit = wantsDifficultySort ? limit * 6 : limit;
+
     const [questions, total] = await Promise.all([
       Question.find(query)
-        .sort({ frequencyScore: -1, isHot: -1 })
-        .skip(skip)
-        .limit(limit)
+        // MCQ-VISIBILITY FIX: inside an MCQ-typed category, interactive quizzes
+        // (isMcq:true with options) sort FIRST — otherwise 1600 plain-text docs
+        // bury the ~460 real quizzes pages deep.
+        .sort(filter.questionType === 'aptitude_mcq' || filter.questionType === 'core_cs_mcq'
+          ? { isMcq: -1, frequencyScore: -1, isHot: -1 }
+          : { frequencyScore: -1, isHot: -1 })
+        .skip(wantsDifficultySort ? 0 : skip)
+        .limit(fetchLimit)
         .lean<IQuestion[]>(),
       Question.countDocuments(query),
     ]);
 
-    return { questions, total };
+    let result = questions;
+    if (wantsDifficultySort) {
+      const dir = filter.difficultyPreference === 'easy_first' ? 1 : -1;
+      result = [...questions].sort((a, b) => {
+        const ra = DIFF_RANK[a.difficulty] ?? 1;
+        const rb = DIFF_RANK[b.difficulty] ?? 1;
+        return (ra - rb) * dir || (b.frequencyScore ?? 0) - (a.frequencyScore ?? 0);
+      }).slice(0, limit);
+    }
+
+    return { questions: result, total };
   },
 
   async findById(id: string): Promise<IQuestion | null> {

@@ -1,4 +1,5 @@
 "use client";
+import { FeatureGate } from "@/lib/use-features";
 import { useState, useEffect } from "react";
 import { 
   Search, ChevronDown, Trophy, Medal, GraduationCap, 
@@ -61,7 +62,7 @@ function mapStudent(s: StudentMatrixEntry, idx: number): StudentProgress {
   };
 }
 
-export default function StudentMatrixPage() {
+function StudentMatrixPageInner() {
   const [students, setStudents] = useState<StudentProgress[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [branchFilter, setBranchFilter] = useState("All");
@@ -618,5 +619,15 @@ export default function StudentMatrixPage() {
         </div>
       )}
     </div>
+  );
+}
+
+
+// Admin feature-toggle gate (Feature Controls → faculty.students)
+export default function StudentMatrixPageGate() {
+  return (
+    <FeatureGate feature="faculty.students" title="Student Matrix">
+      <StudentMatrixPageInner />
+    </FeatureGate>
   );
 }

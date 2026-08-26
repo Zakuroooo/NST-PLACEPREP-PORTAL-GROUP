@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import {
   Building2, Briefcase, Server, Rocket, Landmark, MoreHorizontal, CheckCircle,
 } from "lucide-react";
@@ -89,31 +90,42 @@ export default function Step2() {
               ← Back
             </button>
             <button
-              disabled={loading}
+              disabled={loading || selected.length === 0}
               onClick={async () => {
                 if (typeof window === "undefined") return;
                 sessionStorage.setItem("onboarding_categories", JSON.stringify(selected));
                 setLoading(true);
                 try {
-                  // Fetch real company slugs for each selected category from the DB
-                  const results = await Promise.all(
+                  // Fetch real company slugs for each selected category from the DB.
+                  // FIX: use allSettled — a total network failure previously saved an
+                  // empty list silently and step3 then blamed "this role".
+                  const settled = await Promise.allSettled(
                     selected.map((cat) =>
                       fetch(`/api/companies?category=${cat}`)
-                        .then((r) => r.json())
+                        .then((r) => {
+                          if (!r.ok) throw new Error(`API ${r.status}`);
+                          return r.json();
+                        })
                         .then((d) => (Array.isArray(d.data) ? d.data : []) as Array<{ slug: string }>)
-                        .catch(() => [] as Array<{ slug: string }>)
                     )
                   );
                   const seen = new Set<string>();
                   const slugs: string[] = [];
-                  for (const arr of results) {
-                    for (const c of arr) {
-                      if (!seen.has(c.slug)) { seen.add(c.slug); slugs.push(c.slug); }
+                  let okCount = 0;
+                  for (const s of settled) {
+                    if (s.status === "fulfilled") {
+                      okCount++;
+                      for (const c of s.value) {
+                        if (!seen.has(c.slug)) { seen.add(c.slug); slugs.push(c.slug); }
+                      }
                     }
                   }
+                  if (okCount === 0) {
+                    setLoading(false);
+                    toast.error("Couldn't load companies. Check your connection and try again.");
+                    return;
+                  }
                   sessionStorage.setItem("onboarding_companies", JSON.stringify(slugs.slice(0, 6)));
-                } catch {
-                  sessionStorage.setItem("onboarding_companies", JSON.stringify([]));
                 } finally {
                   setLoading(false);
                   router.push("/onboarding/step3");

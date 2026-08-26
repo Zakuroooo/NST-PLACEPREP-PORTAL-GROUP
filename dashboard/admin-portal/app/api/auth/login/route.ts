@@ -6,6 +6,9 @@
  * meaning admin login failed entirely if the Student Portal dev server was not
  * running. This route hosts the same logic directly inside the Admin Portal so
  * it is fully self-contained.
+ *
+ * Rate limiting counts FAILURES ONLY (successful logins reset the buckets) —
+ * mirrors the unified login route on the student portal.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -15,30 +18,15 @@ import { loginSchema } from 'placeprep-backend/src/validators/auth.validator';
 import { successResponse } from 'placeprep-backend/src/utils/apiResponse';
 import { ApiError, handleApiError } from 'placeprep-backend/src/utils/apiError';
 import { TOKEN_COOKIE_NAME } from 'placeprep-backend/src/utils/authMiddleware';
-import { checkRateLimit, getClientIp, RATE_LIMITS } from 'placeprep-backend/src/utils/rateLimiter';
+import {
+  checkRateLimit,
+  peekRateLimit,
+  resetRateLimit,
+  getClientIp,
+  RATE_LIMITS,
+} from 'placeprep-backend/src/utils/rateLimiter';
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  // Rate limit — 5 attempts per 15 min per IP
-  const ip = getClientIp(request);
-  const rl = checkRateLimit(`admin_login:${ip}`, RATE_LIMITS.LOGIN);
-  if (!rl.allowed) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: {
-          code: 'RATE_LIMITED',
-          message: 'Too many login attempts. Please wait 15 minutes before trying again.',
-        },
-      },
-      {
-        status: 429,
-        headers: {
-          'Retry-After': String(Math.ceil((rl.resetAt - Date.now()) / 1000)),
-        },
-      }
-    );
-  }
-
   // Payload size guard
   const contentLength = request.headers.get('content-length');
   if (contentLength && parseInt(contentLength, 10) > 1024) {
@@ -58,12 +46,63 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     const { email, password } = validation.data;
-    const result = await authService.login(email, password);
+    const ip = getClientIp(request);
+    const ipKey = `admin_login:${ip}`;
+    const emailKey = `admin_login:email:${email.toLowerCase()}`;
 
-    // Enforce admin-only access at the API level
-    if (result.role !== 'admin') {
-      throw ApiError.forbidden('Access denied. This portal is for administrators only.');
+    // Gate on existing failure streaks without consuming budget
+    const rlIp = peekRateLimit(ipKey, RATE_LIMITS.LOGIN_IP);
+    if (!rlIp.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: 'RATE_LIMITED',
+            message: 'Too many failed attempts from this network. Please wait 15 minutes.',
+          },
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(Math.ceil((rlIp.resetAt - Date.now()) / 1000)) },
+        }
+      );
     }
+
+    const rlEmail = peekRateLimit(emailKey, RATE_LIMITS.LOGIN_FAILURES);
+    if (!rlEmail.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: 'RATE_LIMITED',
+            message: 'Too many failed attempts for this account. Please wait 15 minutes.',
+          },
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(Math.ceil((rlEmail.resetAt - Date.now()) / 1000)) },
+        }
+      );
+    }
+
+    let result;
+    try {
+      result = await authService.login(email, password);
+
+      // Enforce admin-only access at the API level
+      if (result.role !== 'admin') {
+        throw ApiError.forbidden('Access denied. This portal is for administrators only.');
+      }
+    } catch (authError) {
+      // Failed attempt → record strikes
+      checkRateLimit(ipKey, RATE_LIMITS.LOGIN_IP);
+      checkRateLimit(emailKey, RATE_LIMITS.LOGIN_FAILURES);
+      throw authError;
+    }
+
+    // Success → clear buckets
+    resetRateLimit(ipKey);
+    resetRateLimit(emailKey);
 
     const response = successResponse(
       { role: result.role, userId: result.userId, name: result.name },

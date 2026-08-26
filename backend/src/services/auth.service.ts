@@ -12,6 +12,11 @@ import { signToken } from '../utils/jwt';
 import { ApiError } from '../utils/apiError';
 import type { CreateUserInput } from '../validators/auth.validator';
 
+// Constant-cost hash used when the email doesn't exist so that valid emails
+// and invalid emails take the SAME time to reject (prevents timing-based
+// user enumeration: without this, unknown emails skip bcrypt entirely).
+const DUMMY_BCRYPT_HASH = '$2a$10$CwTycUXWue0Thq9StjUM0uJ8DsAMd4xM8pTn5tS6kZBk4G3wF1G1y';
+
 export const authService = {
   /**
    * Authenticate user with email + password.
@@ -29,6 +34,9 @@ export const authService = {
   }> {
     const user = await userRepository.findByEmailWithPassword(email);
     if (!user) {
+      // Burn the same bcrypt cost as a real comparison, THEN throw the generic
+      // error — response time is identical for known and unknown emails.
+      await comparePassword(password, DUMMY_BCRYPT_HASH).catch(() => {});
       // Use generic message to prevent user enumeration
       throw ApiError.unauthorized('Invalid email or password.');
     }

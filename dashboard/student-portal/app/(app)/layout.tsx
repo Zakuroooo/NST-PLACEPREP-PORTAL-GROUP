@@ -1,11 +1,29 @@
 "use client";
 import Navbar from "@/components/layout/Navbar";
 import Sidebar from "@/components/layout/Sidebar";
-import { NavbarProvider } from "@/lib/navbar-context";
+import { NavbarProvider, useNavbar } from "@/lib/navbar-context";
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useProfile } from "@/lib/hooks";
+
+function AppShell({ children }: { children: React.ReactNode }) {
+  // Sidebar collapse state lives in the provider; main content margin follows it.
+  const { isSidebarCollapsed } = useNavbar();
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <Navbar />
+      <Sidebar />
+      <main
+        className={`min-h-screen pt-14 transition-all duration-200 ${
+          isSidebarCollapsed ? "lg:ml-[64px]" : "lg:ml-[224px]"
+        }`}
+      >
+        <div className="px-4 lg:px-6 py-6">{children}</div>
+      </main>
+    </div>
+  );
+}
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { data: profile, isLoading, error, mutate } = useProfile();
@@ -39,7 +57,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </button>
             <button
               onClick={() => router.push("/login")}
-              className="px-4 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm font-medium hover:bg-gray-100 transition-colors"
+              className="px-4 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm font-medium hover:bg-gray-100:bg-slate-800 transition-colors"
             >
               Sign in again
             </button>
@@ -59,13 +77,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <NavbarProvider>
-      <div className="min-h-screen bg-gray-50">
-        <Navbar />
-        <Sidebar />
-        <main className="min-h-screen bg-gray-50 lg:ml-[216px] pt-14 transition-all duration-200">
-          <div className="px-4 lg:px-6 py-6">{children}</div>
-        </main>
-      </div>
+      <AppShell>{children}</AppShell>
     </NavbarProvider>
   );
 }

@@ -1,7 +1,12 @@
 "use client";
+import { CompanyLogo } from "@/components/ui";
 import { useState, useEffect } from "react";
-import { updateProfile, useProfile, useRoadmap } from "@/lib/hooks";
+import Link from "next/link";
+import { updateProfile, useProfile, useRoadmap, useDashboard, useProgress } from "@/lib/hooks";
 import ErrorState from "@/components/ErrorState";
+import PlacePrepCard from "@/components/PlacePrepCard";
+import { DifficultyDonut, TopicStrength, StatTile } from "@/components/Stats";
+import { usePageTitle } from "@/lib/use-page-title";
 import { toast } from "sonner";
 import {
  User, Settings, BarChart2, Bell,
@@ -44,6 +49,7 @@ const SKILL_TOPICS = [
 const PREP_WEEKS = [4, 6, 8, 12] as const;
 
 const defaultUser = {
+ bestStreak: 0,
  name: "Pranay Sarkar",
  initials: "PS",
  email: "pranay.sarkar@nst.edu",
@@ -171,9 +177,24 @@ function OverviewTab({ user, onEdit }: { user: any; onEdit: () => void }) {
 
  return (
   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+   {/* PlacePrep Card — Codolio-style shareable stat card */}
+   <div className="lg:col-span-3 mb-1">
+    <PlacePrepCard
+      name={user.name}
+      initials={user.initials || (user.name || "ST").slice(0, 2).toUpperCase()}
+      batch={user.batch}
+      branch={user.branch}
+      solved={(user.solved?.easy ?? 0) + (user.solved?.medium ?? 0) + (user.solved?.hard ?? 0)}
+      currentStreak={user.streak ?? 0}
+      bestStreak={user.bestStreak ?? user.streak ?? 0}
+      xp={user.xp ?? 0}
+      batchRank={user.rank}
+      prepScore={typeof user.prepScore === "number" ? user.prepScore : 0}
+    />
+   </div>
    {/* Profile Card */}
    <div className="lg:col-span-1">
-    <div className="bg-white border border-gray-200 rounded-md p-4 text-center">
+    <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
      {/* Avatar */}
       <div className="relative inline-block mb-4">
        <div className="w-24 h-24 bg-gradient-to-br from-blue-600 to-indigo-700 rounded-lg flex items-center justify-center text-white font-bold text-2xl shadow-lg overflow-hidden">
@@ -210,14 +231,14 @@ function OverviewTab({ user, onEdit }: { user: any; onEdit: () => void }) {
 
      <button
       onClick={() => setEditing(true)}
-      className="mt-5 w-full border border-gray-300 text-gray-700 text-sm font-medium py-2 rounded hover:bg-gray-50 flex items-center justify-center gap-2"
+      className="mt-5 w-full border border-gray-300 text-gray-700 text-sm font-medium py-2 rounded hover:bg-gray-50:bg-slate-800/60 flex items-center justify-center gap-2"
      >
       <Edit2 className="w-3.5 h-3.5" /> Edit Profile
      </button>
     </div>
 
     {/* Quick Stats */}
-    <div className="mt-4 bg-white border border-gray-200 rounded-md p-4">
+    <div className="mt-4 bg-white border border-gray-200 rounded-xl p-4">
      <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-4">Quick Stats</h3>
      <div className="space-y-3">
       <div className="flex items-center justify-between">
@@ -241,7 +262,7 @@ function OverviewTab({ user, onEdit }: { user: any; onEdit: () => void }) {
    {/* Bio & Links */}
    <div className="lg:col-span-2 space-y-5">
     {/* Bio Card */}
-    <div className="bg-white border border-gray-200 rounded-md p-4">
+    <div className="bg-white border border-gray-200 rounded-xl p-4">
      <div className="flex items-center justify-between mb-4">
       <h3 className="font-semibold text-gray-900">About</h3>
       {!editing ? (
@@ -280,7 +301,7 @@ function OverviewTab({ user, onEdit }: { user: any; onEdit: () => void }) {
     </div>
 
     {/* Social Links */}
-    <div className="bg-white border border-gray-200 rounded-md p-4">
+    <div className="bg-white border border-gray-200 rounded-xl p-4">
      <h3 className="font-semibold text-gray-900 mb-4">Social Links</h3>
      <div className="space-y-3">
       {[
@@ -304,7 +325,7 @@ function OverviewTab({ user, onEdit }: { user: any; onEdit: () => void }) {
     </div>
 
     {/* Public Profile Link */}
-    <div className="bg-blue-50 border border-blue-200 rounded-md p-4">
+    <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
      <div className="flex items-center gap-3">
       <div className="w-9 h-9 bg-blue-100 rounded-lg flex items-center justify-center shrink-0">
        <Link2 className="w-4 h-4 text-blue-600" />
@@ -365,7 +386,7 @@ function CareerTab({ user }: { user: typeof defaultUser }) {
  return (
   <div className="space-y-6 max-w-3xl">
    {/* Company Category */}
-   <div className="bg-white border border-gray-200 rounded-md p-4">
+   <div className="bg-white border border-gray-200 rounded-xl p-4">
     <h3 className="font-semibold text-gray-900 mb-1">Company Category</h3>
     <p className="text-xs text-gray-500 mb-4">Select the types of companies you are targeting.</p>
     <div className="flex flex-wrap gap-2">
@@ -375,7 +396,7 @@ function CareerTab({ user }: { user: typeof defaultUser }) {
        <button
         key={cat}
         onClick={() => toggleCategory(cat)}
-        className={`px-4 py-2 rounded-md text-sm font-semibold border-2 ${
+        className={`px-4 py-2 rounded-xl text-sm font-semibold border-2 ${
          active
           ? "bg-blue-600 text-white border-blue-600 shadow-sm"
           : "bg-white text-gray-700 border-gray-200 hover:border-blue-300"
@@ -390,7 +411,7 @@ function CareerTab({ user }: { user: typeof defaultUser }) {
    </div>
 
    {/* Target Companies */}
-   <div className="bg-white border border-gray-200 rounded-md p-4">
+   <div className="bg-white border border-gray-200 rounded-xl p-4">
     <div className="flex items-center justify-between mb-1">
      <h3 className="font-semibold text-gray-900">Target Companies</h3>
      <span className="text-xs text-gray-400">{companies.length} selected</span>
@@ -413,7 +434,7 @@ function CareerTab({ user }: { user: typeof defaultUser }) {
      </button>
     </div>
     {showCompanyPicker && (
-     <div className="mt-4 p-3 border border-gray-200 rounded-md bg-gray-50">
+     <div className="mt-4 p-3 border border-gray-200 rounded-xl bg-gray-50">
       <p className="text-xs text-gray-500 mb-3">Click to add / remove companies:</p>
       <div className="flex flex-wrap gap-2">
        {ALL_COMPANIES.map((c) => {
@@ -439,7 +460,7 @@ function CareerTab({ user }: { user: typeof defaultUser }) {
    </div>
 
    {/* Domain Preferences */}
-   <div className="bg-white border border-gray-200 rounded-md p-4">
+   <div className="bg-white border border-gray-200 rounded-xl p-4">
     <h3 className="font-semibold text-gray-900 mb-1">Preparation Domain</h3>
     <p className="text-xs text-gray-500 mb-4">What role are you preparing for?</p>
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -449,10 +470,10 @@ function CareerTab({ user }: { user: typeof defaultUser }) {
        <button
         key={label}
         onClick={() => toggleDomain(label)}
-        className={`flex items-center gap-3 px-4 py-3 rounded-md border-2 text-sm font-medium text-left ${
+        className={`flex items-center gap-3 px-4 py-3 rounded-xl border-2 text-sm font-medium text-left ${
          active
           ? "bg-blue-50 border-blue-500 text-blue-700"
-          : "bg-white border-gray-200 text-gray-700 hover:border-gray-300 hover:bg-gray-50"
+          : "bg-white border-gray-200 text-gray-700 hover:border-gray-300 hover:bg-gray-50:bg-slate-800/60"
         }`}
        >
         <Icon className={`w-5 h-5 shrink-0 ${active ? "text-blue-600" : "text-gray-400"}`} />
@@ -465,7 +486,7 @@ function CareerTab({ user }: { user: typeof defaultUser }) {
    </div>
 
    {/* Prep Duration */}
-   <div className="bg-white border border-gray-200 rounded-md p-4">
+   <div className="bg-white border border-gray-200 rounded-xl p-4">
     <h3 className="font-semibold text-gray-900 mb-1">Roadmap Duration</h3>
     <p className="text-xs text-gray-500 mb-4">How many weeks do you want your prep roadmap to span?</p>
     <div className="flex gap-3">
@@ -473,7 +494,7 @@ function CareerTab({ user }: { user: typeof defaultUser }) {
       <button
        key={w}
        onClick={() => setPrepWeeks(w)}
-       className={`flex-1 py-3 rounded-md border-2 text-sm font-bold ${
+       className={`flex-1 py-3 rounded-xl border-2 text-sm font-bold ${
         prepWeeks === w
          ? "bg-blue-600 border-blue-600 text-white shadow-sm"
          : "bg-white border-gray-200 text-gray-600 hover:border-blue-300"
@@ -487,7 +508,7 @@ function CareerTab({ user }: { user: typeof defaultUser }) {
    </div>
 
    {/* Skill Self-Ratings */}
-   <div className="bg-white border border-gray-200 rounded-md p-4">
+   <div className="bg-white border border-gray-200 rounded-xl p-4">
     <h3 className="font-semibold text-gray-900 mb-1">Self-Assessment Ratings</h3>
     <p className="text-xs text-gray-500 mb-5">Rate your confidence on each topic (1 = Beginner, 10 = Expert). This personalises your question difficulty.</p>
     <div className="space-y-5">
@@ -506,12 +527,12 @@ function CareerTab({ user }: { user: typeof defaultUser }) {
    <div className="flex items-center gap-3">
     <button
      onClick={handleSave}
-     className="flex items-center gap-2 bg-gray-900 text-white font-semibold px-4 py-2 rounded-md hover:bg-gray-800 "
+     className="flex items-center gap-2 bg-gray-900 text-white font-semibold px-4 py-2 rounded-xl hover:bg-gray-800 "
     >
      <Save className="w-4 h-4" /> Save Career Settings
     </button>
     {saved && (
-     <div className="flex items-center gap-2 text-green-600 text-sm bg-green-50 border border-green-200 rounded-md px-3 py-1.5">
+     <div className="flex items-center gap-2 text-green-600 text-sm bg-green-50 border border-green-200 rounded-xl px-3 py-1.5">
       <Check className="w-4 h-4" /> Settings saved successfully
      </div>
     )}
@@ -523,6 +544,10 @@ function CareerTab({ user }: { user: typeof defaultUser }) {
 // ── Tab 3: Performance ────────────────────────────────
 function PerformanceTab({ user }: { user: typeof defaultUser }) {
  const total = user.solved.easy + user.solved.medium + user.solved.hard;
+ // Real topic mastery from completions (Codolio-style strength bars)
+ const { data: topicData } = useProgress();
+ const topicRows = (Array.isArray(topicData) ? topicData : (topicData as any)?.data ?? []) as
+   { topic: string; completed: number; total: number; percentage: number }[];
 
  const computedBadges: string[] = [];
  if (user.streak >= 5) computedBadges.push("5-Day Streak");
@@ -530,76 +555,57 @@ function PerformanceTab({ user }: { user: typeof defaultUser }) {
  if (total >= 100) computedBadges.push("Problem Master");
  if (user.solved.hard >= 5) computedBadges.push("Speed Coder");
 
- // BUG-G FIX: Replace random Math.random() heatmap with deterministic estimated activity.
- // Real API endpoint for daily activity is not yet implemented; this seeds a stable,
- // non-random estimate from the user's actual streak, solved count, and XP.
- // Each render produces the same values (deterministic from user data).
- const heatmapData = Array.from({ length: 364 }, (_, i) => {
-  // Use XP and solved as a deterministic seed — no Math.random()
-  const daysSinceEnd = 363 - i;
-  // Within streak window: mark as active
-  if (daysSinceEnd < user.streak) return 2;
-  // Estimate solved distribution over last 180 days
-  const activePeriod = Math.min(user.solved.easy + user.solved.medium + user.solved.hard, 180);
-  const solveRate = activePeriod / 364;
-  // Deterministic pseudo-activity based on problem counts and index
-  const seed = (user.xp + i * 7 + user.streak * 3) % 17;
-  if (daysSinceEnd < 180 && seed < Math.round(solveRate * 17)) {
-   return seed < 3 ? 3 : seed < 7 ? 2 : 1;
-  }
-  return 0;
- });
-
- const getHeatmapColor = (v: number) =>
-  v === 0 ? "bg-gray-100" : v === 1 ? "bg-green-300" : v === 2 ? "bg-green-500" : "bg-green-700";
-
- // Group into 52 weeks (columns) × 7 days (rows)
- const weeks: number[][] = [];
- for (let w = 0; w < 52; w++) {
-  weeks.push(heatmapData.slice(w * 7, w * 7 + 7));
- }
-
- const MONTH_LABELS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
- const DAY_LABELS = ["Sun","","Tue","","Thu","","Sat"];
+ // NOTE: the profile-level activity heatmap was removed — it displayed
+ // fabricated estimated activity, and a real GitHub-style heatmap lives on
+ // My Progress (single source of truth for activity in the portal).
 
  return (
   <div className="space-y-6">
-   {/* Top Stats Row */}
+   {/* Top Stats Row — Codolio-style tiles */}
    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-    {[
-     { label: "Total XP", value: `${user.xp.toLocaleString()}`, icon: Zap, color: "text-blue-600 bg-blue-50 border-blue-200" },
-     { label: "Global Rank", value: `#${user.rank}`, icon: Trophy, color: "text-indigo-600 bg-indigo-50 border-indigo-200" },
-     { label: "Day Streak", value: `${user.streak}`, icon: Flame, color: "text-violet-600 bg-violet-50 border-violet-200" },
-     { label: "Problems Solved", value: `${total}`, icon: Target, color: "text-cyan-600 bg-cyan-50 border-cyan-200" },
-    ].map(({ label, value, icon: Icon, color }) => (
-     <div key={label} className="bg-white border border-gray-200 rounded-md p-4">
-      <div className={`w-8 h-8 rounded flex items-center justify-center border mb-3 ${color}`}>
-       <Icon className="w-4 h-4" />
-      </div>
-      <div className="text-2xl font-black text-gray-900">{value}</div>
-      <div className="text-xs text-gray-500 font-medium mt-0.5">{label}</div>
-     </div>
-    ))}
+    <StatTile icon={Zap} value={user.xp.toLocaleString()} label="Total XP" />
+    <StatTile icon={Trophy} value={user.rank ? `#${user.rank}` : "\u2014"} label="Batch Rank" iconClasses="bg-violet-50 text-violet-600" href="/leaderboard" />
+    <StatTile icon={Flame} value={`${user.streak}d`} label="Current Streak" sub={`best ${user.bestStreak ?? user.streak ?? 0}d`} iconClasses="bg-orange-50 text-orange-500" />
+    <StatTile icon={Target} value={String(total)} label="Problems Solved" iconClasses="bg-cyan-50 text-cyan-600" />
+   </div>
+
+   {/* Difficulty Split — real donut */}
+   <div className="bg-white border border-gray-200 rounded-xl p-5">
+    <h3 className="mb-4 font-semibold text-gray-900">Difficulty Split</h3>
+    <DifficultyDonut easy={user.solved.easy} medium={user.solved.medium} hard={user.solved.hard} size={130} />
+   </div>
+
+   {/* Topic Strength — real mastery from completions */}
+   <div className="bg-white border border-gray-200 rounded-xl p-5">
+    <div className="flex items-center justify-between mb-4">
+     <h3 className="font-semibold text-gray-900">Topic Strength</h3>
+     <Link href="/progress" className="text-xs font-medium text-blue-600 hover:underline">Full breakdown \u2192</Link>
+    </div>
+    <TopicStrength topics={topicRows} maxRows={10} />
    </div>
 
    {/* Problem Breakdown + Company Readiness */}
    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
     {/* Problem Breakdown */}
-    <div className="bg-white border border-gray-200 rounded-md p-4">
+    <div className="bg-white border border-gray-200 rounded-xl p-4">
      <h3 className="font-semibold text-gray-900 mb-4">Problem Breakdown</h3>
      <div className="flex items-center gap-4 mb-5">
       {/* Donut */}
       <div className="relative w-24 h-24 shrink-0">
        <svg className="w-24 h-24 -rotate-90" viewBox="0 0 96 96">
         <circle cx="48" cy="48" r="38" fill="none" stroke="#F3F4F6" strokeWidth="12" />
-        <circle cx="48" cy="48" r="38" fill="none" stroke="#10B981" strokeWidth="12"
-         strokeDasharray={`${(user.solved.easy / total) * 238.8} 238.8`} />
-        <circle cx="48" cy="48" r="38" fill="none" stroke="#F59E0B" strokeWidth="12"
-         strokeDasharray={`${(user.solved.medium / total) * 238.8} 238.8`}
-         strokeDashoffset={`-${(user.solved.easy / total) * 238.8}`} />
-        <circle cx="48" cy="48" r="38" fill="none" stroke="#EF4444" strokeWidth="12"
-         strokeDasharray={`${(user.solved.hard / total) * 238.8} 238.8`}
-         strokeDashoffset={`-${((user.solved.easy + user.solved.medium) / total) * 238.8}`} />
+        {total > 0 && (
+         <>
+          <circle cx="48" cy="48" r="38" fill="none" stroke="#10B981" strokeWidth="12"
+           strokeDasharray={`${(user.solved.easy / total) * 238.8} 238.8`} />
+          <circle cx="48" cy="48" r="38" fill="none" stroke="#F59E0B" strokeWidth="12"
+           strokeDasharray={`${(user.solved.medium / total) * 238.8} 238.8`}
+           strokeDashoffset={`-${(user.solved.easy / total) * 238.8}`} />
+          <circle cx="48" cy="48" r="38" fill="none" stroke="#EF4444" strokeWidth="12"
+           strokeDasharray={`${(user.solved.hard / total) * 238.8} 238.8`}
+           strokeDashoffset={`-${((user.solved.easy + user.solved.medium) / total) * 238.8}`} />
+         </>
+        )}
        </svg>
        <div className="absolute inset-0 flex items-center justify-center text-lg font-black text-gray-900">{total}</div>
       </div>
@@ -622,20 +628,14 @@ function PerformanceTab({ user }: { user: typeof defaultUser }) {
     </div>
 
     {/* Company Readiness — with real logos */}
-    <div className="bg-white border border-gray-200 rounded-md p-4">
+    <div className="bg-white border border-gray-200 rounded-xl p-4">
      <h3 className="font-semibold text-gray-900 mb-4">Company Readiness</h3>
      <div className="space-y-4">
       {user.companyReadiness.map(({ name, pct }) => (
        <div key={name}>
         <div className="flex items-center gap-2 mb-1.5">
          {/* Real company favicon */}
-         {/* eslint-disable-next-line @next/next/no-img-element */}
-         <img
-          src={`https://www.google.com/s2/favicons?sz=16&domain=${name.toLowerCase()}.com`}
-          alt={name}
-          className="w-4 h-4 rounded-sm"
-          onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
-         />
+<CompanyLogo name={name.toLowerCase()} size={28} />
          <span className="text-sm font-medium text-gray-700 flex-1">{name}</span>
          <span className="text-sm font-bold text-gray-900">{pct}%</span>
         </div>
@@ -648,68 +648,34 @@ function PerformanceTab({ user }: { user: typeof defaultUser }) {
     </div>
    </div>
 
-   {/* GitHub-style Activity Heatmap — 52 weeks × 7 days */}
-   <div className="bg-white border border-gray-200 rounded-md p-4">
-    <div className="flex items-center justify-between mb-3">
-     <h3 className="font-semibold text-gray-900">Activity — Past Year</h3>
-     <div className="flex items-center gap-1.5 text-[11px] text-gray-400">
-      <span>Less</span>
-      {["bg-gray-100", "bg-green-300", "bg-green-500", "bg-green-700"].map((c, i) => (
-       <div key={i} className={`w-3 h-3 rounded-sm ${c}`} />
-      ))}
-      <span>More</span>
+   {/* Activity heatmap lives on My Progress — single source of truth */}
+   <Link
+    href="/progress"
+    className="flex items-center justify-between bg-white border border-gray-200 rounded-xl p-4 hover:border-blue-300 hover:bg-blue-50/30 transition-colors group"
+   >
+    <div className="flex items-center gap-3">
+     <div className="w-9 h-9 rounded-lg bg-green-50 border border-green-200 flex items-center justify-center">
+      <Flame className="w-4.5 h-4.5 text-green-600" />
+     </div>
+     <div>
+      <h3 className="font-semibold text-gray-900 text-sm">Activity &amp; Streaks</h3>
+      <p className="text-xs text-gray-500">View your past-year activity heatmap on the Progress page</p>
      </div>
     </div>
-
-    <div className="overflow-x-auto pb-2 -mx-2 px-2 sm:mx-0 sm:px-0">
-      <div className="min-w-[650px]">
-        {/* Month labels */}
-        <div className="flex mb-1 pl-7">
-         {MONTH_LABELS.map((m, i) => (
-          <div key={m} className="text-[10px] text-gray-400" style={{ width: `${(1/12) * 100}%` }}>{m}</div>
-         ))}
-        </div>
-
-        <div className="flex gap-0.5">
-         {/* Day-of-week labels */}
-         <div className="flex flex-col gap-0.5 mr-1">
-          {DAY_LABELS.map((d, i) => (
-           <div key={i} className="text-[9px] text-gray-400 h-3 flex items-center w-6 justify-end pr-1">{d}</div>
-          ))}
-         </div>
-
-         {/* Weeks grid */}
-         {weeks.map((week, wi) => (
-          <div key={wi} className="flex flex-col gap-0.5">
-           {week.map((val, di) => (
-            <div
-             key={di}
-             title={`${val === 0 ? "No" : val} problem${val !== 1 ? "s" : ""} solved`}
-             className={`w-3 h-3 rounded-sm cursor-default ${getHeatmapColor(val)}`}
-            />
-           ))}
-          </div>
-         ))}
-        </div>
-      </div>
-    </div>
-
-    <p className="text-xs text-gray-400 mt-3">
-     {heatmapData.filter(v => v > 0).length} active days in the past year
-    </p>
-   </div>
+    <TrendingUp className="w-4 h-4 text-gray-400 group-hover:text-blue-500 transition-colors" />
+   </Link>
 
    {/* Badges */}
-   <div className="bg-white border border-gray-200 rounded-md p-4">
+   <div className="bg-white border border-gray-200 rounded-xl p-4">
     <h3 className="font-semibold text-gray-900 mb-4">Badges Earned</h3>
     <div className="flex flex-wrap gap-3">
      {computedBadges.map((badge) => (
-      <div key={badge} className="flex items-center gap-2 bg-indigo-50 border border-indigo-200 text-indigo-800 text-sm font-medium px-4 py-2 rounded-md">
+      <div key={badge} className="flex items-center gap-2 bg-indigo-50 border border-indigo-200 text-indigo-800 text-sm font-medium px-4 py-2 rounded-xl">
        <Trophy className="w-4 h-4 text-indigo-500" />
        {badge}
       </div>
      ))}
-     <div className="flex items-center gap-2 bg-gray-50 border border-dashed border-gray-300 text-gray-400 text-sm px-4 py-2 rounded-md">
+     <div className="flex items-center gap-2 bg-gray-50 border border-dashed border-gray-300 text-gray-400 text-sm px-4 py-2 rounded-xl">
       <Plus className="w-4 h-4" /> More to unlock
      </div>
     </div>
@@ -766,14 +732,14 @@ function SettingsTab() {
  return (
   <div className="space-y-5 max-w-2xl">
    {/* Account Info */}
-   <div className="bg-white border border-gray-200 rounded-md p-4">
+   <div className="bg-white border border-gray-200 rounded-xl p-4">
     <h3 className="font-semibold text-gray-900 mb-2">Account</h3>
     <p className="text-sm text-gray-500">Logged in as <span className="font-medium text-gray-800">pranay.sarkar@nst.edu</span></p>
     <p className="text-xs text-gray-400 mt-1">Contact your admin to change your registered email.</p>
    </div>
 
    {/* Change Password */}
-   <div className="bg-white border border-gray-200 rounded-md p-4">
+   <div className="bg-white border border-gray-200 rounded-xl p-4">
     <h3 className="font-semibold text-gray-900 mb-3 flex items-center gap-2">
      <Shield className="w-4 h-4 text-blue-600" /> Change Password
     </h3>
@@ -826,7 +792,7 @@ function SettingsTab() {
    </div>
 
    {/* Danger Zone */}
-   <div className="bg-red-50 border border-red-200 rounded-md p-4">
+   <div className="bg-red-50 border border-red-200 rounded-xl p-4">
     <div className="flex items-center gap-2 mb-1">
      <AlertTriangle className="w-5 h-5 text-red-500" />
      <h3 className="font-semibold text-red-700">Danger Zone</h3>
@@ -897,7 +863,8 @@ function SettingsTab() {
 
 
 // ── Main Profile Page ─────────────────────────────────
-export default function ProfilePage() {
+function ProfilePageInner() {
+  usePageTitle("Profile");
  const [activeTab, setActiveTab] = useState<Tab>("overview");
 
  const tabs: { id: Tab; label: string; icon: React.ElementType }[] = [
@@ -910,6 +877,10 @@ export default function ProfilePage() {
  // ── Real user data from backend ──────────────────────
  const { data: rawProfile, isLoading: profileLoading, error: profileError, mutate: retryProfile } = useProfile();
  const { data: roadmaps, isLoading: roadmapsLoading, error: roadmapsError, mutate: retryRoadmaps } = useRoadmap();
+ // CODEOLIO-PARITY: real stats power the header card + performance tab — the old
+ // page silently fell back to defaultUser mock numbers for solved/rank.
+ const { data: dashData } = useDashboard();
+ const dashStats = dashData?.stats ?? {};
 
  // Merge real data over defaults — real fields take precedence
  const user = {
@@ -933,6 +904,19 @@ export default function ProfilePage() {
    domains: rawProfile.targetDomains?.length > 0 ? rawProfile.targetDomains : defaultUser.domains,
    prepWeeks: rawProfile.prepWeeksCommitted ?? defaultUser.prepWeeks,
    skillRatings: (rawProfile.topicSelfRatings && Object.keys(rawProfile.topicSelfRatings).length > 0) ? rawProfile.topicSelfRatings : defaultUser.skillRatings,
+  } : {}),
+  // REAL STATS override — never render mock numbers when dashboard data exists
+  ...(dashStats.problemsSolved != null ? {
+    xp:     dashStats.xpTotal ?? 0,
+    streak: dashStats.currentStreakDays ?? 0,
+    bestStreak: dashStats.bestStreakDays ?? 0,
+    rank:   dashStats.batchRank ?? null,
+    prepScore: dashStats.prepScore ?? 0,
+    solved: {
+      easy:   dashStats.easySolved ?? 0,
+      medium: dashStats.mediumSolved ?? 0,
+      hard:   dashStats.hardSolved ?? 0,
+    },
   } : {}),
   ...(roadmaps ? {
    companyReadiness: roadmaps.map((r: any) => {
@@ -981,7 +965,7 @@ export default function ProfilePage() {
      <div className="h-4 bg-gray-100 rounded w-64" />
     </div>
     {/* Tab bar skeleton */}
-    <div className="flex gap-1 bg-gray-100 rounded-md p-1 mb-6 w-fit">
+    <div className="flex gap-1 bg-gray-100 rounded-xl p-1 mb-6 w-fit">
      {[...Array(4)].map((_, i) => <div key={i} className="h-9 w-28 bg-gray-200 rounded-lg" />)}
     </div>
     {/* Content area skeleton */}
@@ -1005,7 +989,7 @@ export default function ProfilePage() {
    </div>
 
    {/* Tab Navigation */}
-   <div className="flex gap-1 bg-gray-100 rounded-md p-1 mb-6 w-fit">
+   <div className="flex gap-1 bg-gray-100 rounded-xl p-1 mb-6 w-fit">
     {tabs.map(({ id, label, icon: Icon }) => (
      <button
       key={id}
@@ -1029,4 +1013,13 @@ export default function ProfilePage() {
    {activeTab === "settings"  && <SettingsTab />}
   </div>
  );
+}
+
+
+// Admin feature-toggle gate is not required for Profile (core), but keep
+// naming consistent with other pages.
+export default function ProfilePage() {
+  return (
+    <ProfilePageInner />
+  );
 }

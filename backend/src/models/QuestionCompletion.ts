@@ -11,7 +11,8 @@ export interface IQuestionCompletion extends Document {
   studentId: mongoose.Types.ObjectId; // ref: User
   questionId: mongoose.Types.ObjectId; // ref: Question
   roadmapId?: mongoose.Types.ObjectId; // ref: UserRoadmap (optional)
-  companySlug: string; // denormalized for analytics
+  /** Denormalized for analytics. Optional: generic-pool questions have no company. */
+  companySlug?: string | null;
   difficulty: 'Easy' | 'Medium' | 'Hard'; // denormalized
   xpEarned: number;
   isSeeded?: boolean;
@@ -35,11 +36,14 @@ const QuestionCompletionSchema = new Schema<IQuestionCompletion>(
       type: Schema.Types.ObjectId,
       ref: 'UserRoadmap',
     },
-    companySlug: { type: String, required: true },
+    // FIX: optional — generic-pool questions (aptitude/HR/core-CS) legitimately
+    // have companySlug: null, which made every such completion fail validation.
+    companySlug: { type: String, default: null },
     difficulty: {
       type: String,
       enum: ['Easy', 'Medium', 'Hard'],
       required: true,
+      default: 'Medium', // FIX: some scraped docs lack difficulty — don't hard-fail saves
     },
     xpEarned: { type: Number, required: true, min: 0 },
     isSeeded: { type: Boolean, default: false },

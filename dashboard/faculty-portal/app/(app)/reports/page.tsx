@@ -1,10 +1,11 @@
 "use client";
+import { FeatureGate } from "@/lib/use-features";
 
 import { FileText, Download, Play, CheckCircle2, History, Loader2 } from "lucide-react";
 
 import { useState, useEffect } from "react";
 
-export default function ReportsPage() {
+function ReportsPageInner() {
   const [sections, setSections] = useState({
     gapMatrix: true,
     industryTrends: true,
@@ -230,5 +231,15 @@ export default function ReportsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+
+// Admin feature-toggle gate (Feature Controls → faculty.reports)
+export default function ReportsPageGate() {
+  return (
+    <FeatureGate feature="faculty.reports" title="Export Reports">
+      <ReportsPageInner />
+    </FeatureGate>
   );
 }

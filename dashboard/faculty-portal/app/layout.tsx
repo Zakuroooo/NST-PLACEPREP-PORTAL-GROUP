@@ -1,11 +1,32 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Toaster } from "sonner";
 import "./globals.css";
 import { FacultyProvider } from "@/lib/context/FacultyContext";
 
 export const metadata: Metadata = {
-  title: "PlacePrep - Faculty Portal",
-  description: "NST PlacePrep Faculty Portal — Curriculum intelligence and session management.",
+  title: {
+    default: "PlacePrep — Faculty Portal",
+    template: "%s · PlacePrep Faculty",
+  },
+  description:
+    "NST PlacePrep Faculty Portal — mentor students through doubts, sessions and curriculum intelligence.",
+  applicationName: "PlacePrep Faculty",
+  // Internal authed app — never index
+  robots: { index: false, follow: false, nocache: true },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "48x48" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: "/apple-icon",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#312e81",
+  colorScheme: "light",
 };
 
 export default function RootLayout({

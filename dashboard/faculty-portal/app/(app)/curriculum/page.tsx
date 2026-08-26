@@ -1,4 +1,5 @@
 "use client";
+import { FeatureGate } from "@/lib/use-features";
 
 import { useState, useEffect } from "react";
 import { AlertTriangle, CheckCircle, Minus, BookOpen } from "lucide-react";
@@ -54,7 +55,7 @@ function AlignmentBar({ pct }: { pct: number }) {
   );
 }
 
-export default function CurriculumPage() {
+function CurriculumPageInner() {
   const [data, setData] = useState<CurriculumData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -174,5 +175,15 @@ export default function CurriculumPage() {
         </p>
       )}
     </div>
+  );
+}
+
+
+// Admin feature-toggle gate (Feature Controls → faculty.curriculum)
+export default function CurriculumPageGate() {
+  return (
+    <FeatureGate feature="faculty.curriculum" title="Curriculum Gap">
+      <CurriculumPageInner />
+    </FeatureGate>
   );
 }

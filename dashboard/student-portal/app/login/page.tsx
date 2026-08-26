@@ -91,9 +91,9 @@ export default function UnifiedLoginPage() {
 
           <div className="space-y-4">
             {[
-              { icon: Trophy, label: "658+ Companies", sub: "with verified interview data" },
-              { icon: BookOpen, label: "18,000+ Questions", sub: "sorted by frequency & difficulty" },
-              { icon: Zap, label: "XP & Streak System", sub: "gamified learning that sticks" },
+              { icon: Trophy, label: "676 Companies", sub: "with verified interview data" },
+              { icon: BookOpen, label: "5,500+ Questions", sub: "sorted by frequency & difficulty" },
+              { icon: Zap, label: "463 Interactive MCQs", sub: "with instant checking & explanations" },
             ].map(({ icon: Icon, label, sub }) => (
               <div key={label} className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center flex-shrink-0">

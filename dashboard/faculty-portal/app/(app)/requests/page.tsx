@@ -1,4 +1,5 @@
 "use client";
+import { FeatureGate } from "@/lib/use-features";
 
 import { useState, useEffect } from "react";
 import {
@@ -90,7 +91,7 @@ function fmtDate(d: string) {
   });
 }
 
-export default function RequestsPage() {
+function RequestsPageInner() {
   const [requests, setRequests] = useState<FacultySessionRequest[]>([]);
   const [activeTab, setActiveTab] = useState<"All" | SessionStatus>("All");
   const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
@@ -593,5 +594,15 @@ export default function RequestsPage() {
         </>
       )}
     </div>
+  );
+}
+
+
+// Admin feature-toggle gate (Feature Controls → faculty.sessions)
+export default function RequestsPageGate() {
+  return (
+    <FeatureGate feature="faculty.sessions" title="Session Requests">
+      <RequestsPageInner />
+    </FeatureGate>
   );
 }

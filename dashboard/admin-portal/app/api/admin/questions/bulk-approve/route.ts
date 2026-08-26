@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import mongoose from 'mongoose';
+import { isValidObjectId, toObjectId } from 'placeprep-backend/src/utils/objectid';
 import connectDB from 'placeprep-backend/src/config/db';
 import { requireAdmin } from 'placeprep-backend/src/utils/authMiddleware';
 import Question from 'placeprep-backend/src/models/Question';
@@ -41,7 +41,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: { message: 'max 500 ids per batch' } }, { status: 400 });
     }
 
-    const objectIds = ids.map((id) => new mongoose.Types.ObjectId(id));
+    const objectIds = ids.map((id) => toObjectId(id));
     const result = await Question.updateMany(
       { _id: { $in: objectIds } },
       { $set: { verified } }

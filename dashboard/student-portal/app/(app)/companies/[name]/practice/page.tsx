@@ -1,9 +1,12 @@
 "use client";
+import { CompanyLogo } from "@/components/ui";
+import { FeatureGate } from "@/lib/features";
 import { useState, useMemo, use } from "react";
 import Link from "next/link";
 import { ArrowLeft, ExternalLink, Search, X, SearchX, Flame } from "lucide-react";
 import { useCompany, usePractice, useRoadmap } from "@/lib/hooks";
 import { allTopics, type Difficulty, type RoundType } from "@/lib/constants";
+import ErrorState from "@/components/ErrorState";
 
 const diffBadge = (d: string) =>
   d === "Easy"   ? "bg-green-50 text-green-700 border border-green-200" :
@@ -19,7 +22,7 @@ const roundColors: Record<string, string> = {
   "Domain":        "bg-gray-100 text-gray-700",
 };
 
-export default function CompanyPracticePage({
+function CompanyPracticePageInner({
   params,
   searchParams,
 }: {
@@ -29,7 +32,7 @@ export default function CompanyPracticePage({
   const { name: slug } = use(params);
   const resolvedSearchParams = use(searchParams);
   
-  const { data: companyRes } = useCompany(slug);
+  const { data: companyRes, error: companyError, mutate: retryCompany } = useCompany(slug);
   const intel = companyRes?.data ?? companyRes;
   
   const { data: roadmapRes } = useRoadmap();
@@ -53,7 +56,7 @@ export default function CompanyPracticePage({
   const handleSearchChange = (val: string) => { setSearch(val); setPage(1); };
 
   // Fetch current page from API — server-side filters
-  const { data: practiceRes, isLoading: questionsLoading } = usePractice({
+  const { data: practiceRes, isLoading: questionsLoading, error: questionsError, mutate: retryQuestions } = usePractice({
     company: slug,
     topic,
     difficulty,
@@ -65,6 +68,8 @@ export default function CompanyPracticePage({
   const rawQuestions = (practiceRes?.data ?? []) as any[];
   const hasNextPage = page < (practiceRes?.meta?.totalPages ?? 1);
   const hasPrevPage = page > 1;
+
+
 
   const filtered = useMemo(() => {
     let list = [...rawQuestions];
@@ -95,6 +100,22 @@ export default function CompanyPracticePage({
     slug === "razorpay"  ? "bg-blue-800"   :
     slug === "tcs"       ? "bg-indigo-600" : "bg-blue-600";
 
+  // ERROR FIX: failed fetches previously rendered the same "No questions match"
+  // message as a genuine empty result — indistinguishable and unrecoverable.
+  // NOTE: deliberately placed AFTER every hook so render order stays stable.
+  if (questionsError) {
+    return (
+      <div className="max-w-5xl">
+        <ErrorState
+          error={questionsError}
+          title="Couldn't load questions for this company"
+          onRetry={() => { retryQuestions(); retryCompany(); }}
+        />
+      </div>
+    );
+  }
+
+
   return (
     <div>
       {/* Breadcrumb */}
@@ -108,13 +129,7 @@ export default function CompanyPracticePage({
 
       {/* Company header banner */}
       <div className="bg-white border border-gray-200 rounded-2xl p-5 mb-6 flex items-center gap-4">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={`https://www.google.com/s2/favicons?sz=64&domain=${slug}.com`}
-          alt={intel?.name || slug}
-          className="w-12 h-12 rounded-xl shrink-0 object-contain bg-white border border-gray-100 p-1.5"
-          onError={(e) => { (e.target as HTMLImageElement).src = "https://www.google.com/s2/favicons?sz=64&domain=example.com"; }}
-        />
+<CompanyLogo name={slug} size={32} />
         <div className="flex-1">
           <div className="flex items-center gap-2 mb-0.5">
             <h1 className="text-lg font-bold text-gray-900">Practice for {intel?.name || slug}</h1>
@@ -128,7 +143,7 @@ export default function CompanyPracticePage({
         </div>
         <Link
           href={`/companies/${slug}`}
-          className="flex items-center gap-1.5 text-sm text-gray-600 hover:text-gray-900 transition-colors border border-gray-200 rounded-lg px-3 py-2 hover:bg-gray-50 shrink-0"
+          className="flex items-center gap-1.5 text-sm text-gray-600 hover:text-gray-900 transition-colors border border-gray-200 rounded-lg px-3 py-2 hover:bg-gray-50:bg-slate-800/60 shrink-0"
         >
           <ArrowLeft className="w-4 h-4" /> Back to Intel
         </Link>
@@ -227,7 +242,7 @@ export default function CompanyPracticePage({
         ) : (
           <div className="divide-y divide-gray-50">
             {filtered.map((q, idx) => (
-              <div key={q.id} className="flex items-center gap-4 px-5 py-3.5 hover:bg-gray-50 transition-colors">
+              <div key={q.id} className="flex items-center gap-4 px-5 py-3.5 hover:bg-gray-50:bg-slate-800/60 transition-colors">
                 <span className="text-xs text-gray-400 font-mono w-6 shrink-0">{idx + 1}</span>
 
                 <div className="flex-1 min-w-0">
@@ -282,7 +297,7 @@ export default function CompanyPracticePage({
             <button
               onClick={() => { setPage((p) => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: "smooth" }); }}
               disabled={!hasPrevPage || questionsLoading}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold border border-gray-200 rounded-lg bg-white hover:bg-gray-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold border border-gray-200 rounded-lg bg-white hover:bg-gray-50:bg-slate-800/60 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <ArrowLeft className="w-4 h-4" /> Prev
             </button>
@@ -290,7 +305,7 @@ export default function CompanyPracticePage({
             <button
               onClick={() => { setPage((p) => p + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}
               disabled={!hasNextPage || questionsLoading}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold border border-gray-200 rounded-lg bg-white hover:bg-gray-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold border border-gray-200 rounded-lg bg-white hover:bg-gray-50:bg-slate-800/60 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Next <ArrowLeft className="w-4 h-4 rotate-180" />
             </button>
@@ -302,5 +317,14 @@ export default function CompanyPracticePage({
         {intel?.name || slug} &middot; {roundType || "All rounds"} &middot; {questionsLoading ? "Loading..." : `${filtered.length} on page ${page}`}
       </p>
     </div>
+  );
+}
+
+// Admin feature-toggle gate (Feature Controls → student.practice)
+export default function CompanyPracticePageGate(props: { params: Promise<{ name: string }>; searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
+  return (
+    <FeatureGate feature="student.practice" title="Practice Zone">
+      <CompanyPracticePageInner {...props} />
+    </FeatureGate>
   );
 }

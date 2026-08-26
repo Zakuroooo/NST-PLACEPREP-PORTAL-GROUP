@@ -1,5 +1,5 @@
 /**
- * dashboard/student-portal/middleware.ts
+ * dashboard/student-portal/proxy.ts
  * JWT cookie middleware — replaced Clerk with custom placeprep_token validation.
  * Edge-safe: uses jose for JWT verification (no Node.js runtime needed).
  */
@@ -21,13 +21,21 @@ const JWT_SECRET = new TextEncoder().encode(
 );
 
 
-export async function middleware(request: NextRequest): Promise<NextResponse> {
+export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
 
   // Allow static assets, Next.js internals, and public paths
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/favicon') ||
+    // METADATA FIX: these public endpoints were being redirected to /login,
+    // breaking crawlers, PWA installs and social-share previews.
+    pathname.startsWith('/robots.txt') ||
+    pathname.startsWith('/sitemap.xml') ||
+    pathname.startsWith('/manifest.webmanifest') ||
+    pathname.startsWith('/icon.svg') ||
+    pathname.startsWith('/apple-icon') ||
+    pathname.startsWith('/opengraph-image') ||
     pathname.match(/\.(png|jpg|jpeg|svg|gif|webp|ico|css|js|woff2?)$/)
   ) {
     return NextResponse.next();
@@ -41,20 +49,29 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
 
   // Validate JWT for protected routes
   if (!isPublic) {
+    // API callers get JSON 401s, never HTML redirects — machine clients and
+    // cross-portal fetches would otherwise follow a 302 to /login and misparse.
+    const isApi = pathname.startsWith('/api');
     if (!token) {
-      response = NextResponse.redirect(new URL('/login', request.url));
+      response = isApi
+        ? NextResponse.json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } }, { status: 401 })
+        : NextResponse.redirect(new URL('/login', request.url));
     } else {
       try {
         const { payload } = await jwtVerify(token, JWT_SECRET);
 
         // This is the student portal — only students allowed
         if (payload.role !== 'student') {
-          response = NextResponse.redirect(new URL('/login', request.url));
+          response = isApi
+            ? NextResponse.json({ success: false, error: { code: 'FORBIDDEN', message: 'Students only.' } }, { status: 403 })
+            : NextResponse.redirect(new URL('/login', request.url));
           response.cookies.set('placeprep_token_student', '', { maxAge: 0, path: '/' });
           response.cookies.set('placeprep_token', '', { maxAge: 0, path: '/' });
         }
       } catch {
-        response = NextResponse.redirect(new URL('/login', request.url));
+        response = isApi
+          ? NextResponse.json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Session expired. Please log in again.' } }, { status: 401 })
+          : NextResponse.redirect(new URL('/login', request.url));
         response.cookies.set('placeprep_token_student', '', { maxAge: 0, path: '/' });
         response.cookies.set('placeprep_token', '', { maxAge: 0, path: '/' });
       }

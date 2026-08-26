@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from 'placeprep-backend/src/config/db';
+import { featureFlagService } from 'placeprep-backend/src/services/featureFlag.service';
 import { requireStudent } from 'placeprep-backend/src/utils/authMiddleware';
 import { successResponse } from 'placeprep-backend/src/utils/apiResponse';
 import { handleApiError } from 'placeprep-backend/src/utils/apiError';
@@ -13,14 +14,24 @@ import FacultyProfile from 'placeprep-backend/src/models/FacultyProfile';
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
+    await featureFlagService.assertEnabled('student.faculty_connect');
+    await featureFlagService.assertEnabled('student.messages');
     const student = await requireStudent(request);
     const studentId = student.userId;
 
-    // Get most recent message per faculty for this student
+    // Get most recent message per faculty for this student.
+    // Exact-match $in on known conversationIds — index-friendly and avoids
+    // building a regex from an interpolated id.
+    const allFaculty = await FacultyProfile.find({})
+      .select('userId fullName subject title')
+      .lean();
+    const conversationIds = allFaculty.map((fp) => `${studentId}_${String(fp.userId)}`);
+
     const messages = await Message.find({
-      conversationId: { $regex: `^${studentId}_` },
+      conversationId: { $in: conversationIds },
     })
       .sort({ createdAt: -1 })
+      .limit(500)
       .lean();
 
     // Build a map: facultyId → last message
@@ -33,16 +44,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       }
     }
 
-    // Fetch all faculty profiles (for sidebar — can start a new convo with anyone)
-    const allFaculty = await FacultyProfile.find({})
-      .select('userId fullName subject title')
-      .lean();
+    // Fetch all faculty profiles happens above (needed for conversation ids).
 
     // Unread count per faculty
     const unreadAgg = await Message.aggregate([
       {
         $match: {
-          conversationId: { $regex: `^${studentId}_` },
+          conversationId: { $in: conversationIds },
           senderRole: 'faculty',
           seen: false,
         },

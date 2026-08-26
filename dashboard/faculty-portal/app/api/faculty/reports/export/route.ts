@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from 'placeprep-backend/src/config/db';
+import { featureFlagService } from 'placeprep-backend/src/services/featureFlag.service';
 import { requireFaculty } from 'placeprep-backend/src/utils/authMiddleware';
 import { facultyService } from 'placeprep-backend/src/services/faculty.service';
 import { handleApiError } from 'placeprep-backend/src/utils/apiError';
@@ -12,6 +13,7 @@ import { handleApiError } from 'placeprep-backend/src/utils/apiError';
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
+  await featureFlagService.assertEnabled('faculty.reports');
     await requireFaculty(request);
     
     const body = await request.json();

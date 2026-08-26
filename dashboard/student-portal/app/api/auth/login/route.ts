@@ -4,10 +4,13 @@
  * Student portal hosts this endpoint; faculty and admin login pages point here.
  *
  * Security:
- * - Rate limited: 5 attempts per 15 minutes per IP (brute-force protection)
- * - Payload size guard: rejects bodies over 1 KB
- * - Generic error message: prevents user enumeration
- * - HTTP-only cookie: prevents XSS token theft
+ * - Rate limited on FAILURES ONLY (the #1 UX bug: successful logins used to
+ *   consume the budget and lock real users out for 15 minutes):
+ *     • per-account bucket  — 8 failed attempts / 15 min (defeats brute-force)
+ *     • per-IP bucket       — 30 attempts / 15 min   (college NATs share IPs)
+ * - Successful logins RESET both buckets.
+ * - Payload size guard, generic error messages (no user enumeration),
+ *   timing-safe unknown-email path, HTTP-only cookie.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -19,35 +22,14 @@ import { ApiError, handleApiError } from 'placeprep-backend/src/utils/apiError';
 import { TOKEN_COOKIE_NAME } from 'placeprep-backend/src/utils/authMiddleware';
 import {
   checkRateLimit,
+  peekRateLimit,
+  resetRateLimit,
   getClientIp,
   RATE_LIMITS,
 } from 'placeprep-backend/src/utils/rateLimiter';
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  // 1. Rate limit — 5 attempts per 15 min per IP
-  const ip = getClientIp(request);
-  const rl = checkRateLimit(`login:${ip}`, RATE_LIMITS.LOGIN);
-  if (!rl.allowed) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: {
-          code: 'RATE_LIMITED',
-          message: 'Too many login attempts. Please wait 15 minutes before trying again.',
-        },
-      },
-      {
-        status: 429,
-        headers: {
-          'Retry-After': String(Math.ceil((rl.resetAt - Date.now()) / 1000)),
-          'X-RateLimit-Remaining': '0',
-          'X-RateLimit-Reset': String(rl.resetAt),
-        },
-      }
-    );
-  }
-
-  // 2. Payload size guard — reject bodies over 1 KB
+  // ── 1. Payload size guard — reject bodies over 1 KB ──
   const contentLength = request.headers.get('content-length');
   if (contentLength && parseInt(contentLength, 10) > 1024) {
     return NextResponse.json(
@@ -67,14 +49,69 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     const { email, password } = validation.data;
-    const result = await authService.login(email, password);
+    const ip = getClientIp(request);
+    const ipKey = `login:ip:${ip}`;
+    const emailKey = `login:email:${email.toLowerCase()}`;
+
+    // ── 2. GATE on existing failure streaks (without consuming anything).
+    // Legitimate users only hit these after 8 REAL wrong-password attempts.
+    const rlIp = peekRateLimit(ipKey, RATE_LIMITS.LOGIN_IP);
+    if (!rlIp.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: 'RATE_LIMITED',
+            message: 'Too many failed attempts from this network. Please wait 15 minutes.',
+          },
+        },
+        {
+          status: 429,
+          headers: {
+            'Retry-After': String(Math.ceil((rlIp.resetAt - Date.now()) / 1000)),
+            'X-RateLimit-Remaining': '0',
+          },
+        }
+      );
+    }
+
+    const rlEmail = peekRateLimit(emailKey, RATE_LIMITS.LOGIN_FAILURES);
+    if (!rlEmail.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: 'RATE_LIMITED',
+            message: 'Too many failed attempts for this account. Please wait 15 minutes or reset your password.',
+          },
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(Math.ceil((rlEmail.resetAt - Date.now()) / 1000)) },
+        }
+      );
+    }
+
+    let result;
+    try {
+      result = await authService.login(email, password);
+    } catch (authError) {
+      // ── FAILED attempt → record strikes in both buckets ──
+      checkRateLimit(ipKey, RATE_LIMITS.LOGIN_IP);
+      checkRateLimit(emailKey, RATE_LIMITS.LOGIN_FAILURES);
+      throw authError;
+    }
+
+    // ── 3. SUCCESS → clear both buckets so wins never cost budget ──
+    resetRateLimit(ipKey);
+    resetRateLimit(emailKey);
 
     // Override redirectUrl here using THIS portal's own env vars.
     // This is more reliable than the shared backend service resolving env vars.
     const PORTAL_URLS: Record<string, string> = {
-      student: process.env.NEXT_PUBLIC_STUDENT_PORTAL_URL || 'https://nst-prep-portal-by-pranay-student-p.vercel.app',
-      faculty: process.env.NEXT_PUBLIC_FACULTY_PORTAL_URL || 'https://nst-prep-portal-by-pranay-faculty-p-ten.vercel.app',
-      admin:   process.env.NEXT_PUBLIC_ADMIN_PORTAL_URL   || 'https://nst-prep-portal-by-pranay-admin-por.vercel.app',
+      student: process.env.NEXT_PUBLIC_STUDENT_PORTAL_URL || 'http://localhost:3000',
+      faculty: process.env.NEXT_PUBLIC_FACULTY_PORTAL_URL || 'http://localhost:3001',
+      admin:   process.env.NEXT_PUBLIC_ADMIN_PORTAL_URL   || 'http://localhost:3002',
     };
     const redirectUrl = PORTAL_URLS[result.role] || PORTAL_URLS.student;
 

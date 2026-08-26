@@ -1,5 +1,7 @@
 "use client";
-import { useState, useEffect } from "react";
+import { FeatureGate } from "@/lib/features";
+import { CompanyLogo } from "@/components/ui";
+import { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -13,45 +15,13 @@ import useSWR, { mutate as globalMutate } from "swr";
 import { useRoadmap, useCompanies, fetcher } from "@/lib/hooks";
 import { type UserRoadmapCompany } from "@/lib/constants";
 import ErrorState from "@/components/ErrorState";
+import { usePageTitle } from "@/lib/use-page-title";
 
 // Credentialed fetcher for SWR — sends JWT cookie with every request.
 // Uses the shared fetcher from lib/hooks (imported above): the local copy had
 // no timeout, so a hung week-questions request left the week panel spinning
 // indefinitely, and no res.ok check, so an error body was rendered as data.
 
-// ─── Company logo helper ─────────────────────────────────────────────────────
-// BUG-R6 FIX: Was a hardcoded map of only 10 companies.
-// Now uses Google Favicons API for all 670+ companies with letter fallback.
-function getLogoUrl(slug: string): string {
-  return `https://www.google.com/s2/favicons?sz=64&domain=${slug.toLowerCase()}.com`;
-}
-
-function CompanyLogo({
-  logoUrl,
-  name,
-  initial,
-  fallbackClass,
-}: {
-  logoUrl: string;
-  name: string;
-  initial: string;
-  fallbackClass: string;
-}) {
-  const [error, setError] = useState(false);
-  
-  if (logoUrl && !error) {
-    return (
-      <img
-        className="w-7 h-7 object-contain"
-        src={logoUrl}
-        alt={name}
-        onError={() => setError(true)}
-      />
-    );
-  }
-  
-  return <span className={`text-base font-bold ${fallbackClass}`}>{initial}</span>;
-}
 
 // ─── Compact Active Roadmap Card ────────────────────────────────────────────
 function ActiveRoadmapCard({
@@ -66,8 +36,7 @@ function ActiveRoadmapCard({
   onRemove?: (slug: string) => void;
 }) {
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
-  const logoUrl = getLogoUrl(company.slug);
-  // BUG-R8 FIX: Was using w.questions.length (always 0 — API returns counts not arrays)
+    // BUG-R8 FIX: Was using w.questions.length (always 0 — API returns counts not arrays)
   // Now correctly uses totalQuestions/doneQuestions from the week object
   const totalQ = company.weeks.reduce((s, w) => s + (w.totalQuestions ?? 0), 0);
   const doneQ  = company.weeks.reduce((s, w) => s + (w.doneQuestions ?? 0), 0);
@@ -87,7 +56,7 @@ function ActiveRoadmapCard({
     >
       {/* Logo */}
       <div className="w-9 h-9 bg-gray-50 border border-gray-200 rounded-lg flex items-center justify-center shrink-0">
-        <CompanyLogo logoUrl={logoUrl} name={company.name} initial={company.initial} fallbackClass="text-blue-600" />
+        <CompanyLogo name={company.name} size={36} />
       </div>
 
       {/* Info */}
@@ -135,17 +104,21 @@ function ActiveRoadmapCard({
 
 // ─── Compact Explore Roadmap Card ────────────────────────────────────────────
 function ExploreRoadmapCard({ company }: { company: any }) {
-  const logoUrl = getLogoUrl(company.slug);
-
+  
   return (
     <div className="flex items-center gap-4 px-4 py-3 bg-white border border-gray-200 rounded-xl shadow-sm hover:shadow-md hover:border-blue-300 transition-all shrink-0" style={{ minWidth: 240 }}>
       <div className="w-9 h-9 bg-gray-50 border border-gray-200 rounded-lg flex items-center justify-center shrink-0">
-        <CompanyLogo logoUrl={logoUrl} name={company.name} initial={company.initial} fallbackClass="text-gray-700" />
+        <CompanyLogo name={company.name} size={36} />
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-sm font-bold text-gray-900 truncate">{company.name}</p>
-        <p className="text-[10px] text-gray-500">{company.role} · {company.weeks}w plan</p>
-        <p className="text-[10px] text-blue-600 font-semibold mt-0.5">{company.totalXP} XP available</p>
+        <p className="text-[10px] text-gray-500 capitalize">{company.role}</p>
+        {/* HONESTY FIX: showed a fabricated "8w plan · N XP available" — plan
+            length is user-chosen and XP depends on difficulty mix. Show the real
+            question-pool size instead. */}
+        <p className="text-[10px] text-blue-600 font-semibold mt-0.5">
+          {company.questions != null ? `${company.questions.toLocaleString()} tagged questions` : "Explore interview intel"}
+        </p>
       </div>
       <Link
         href={`/companies/${company.slug}/practice`}
@@ -162,6 +135,7 @@ function ExploreRoadmapCard({ company }: { company: any }) {
 
 // ─── Main Roadmap Page Content ───────────────────────────────────────────────
 function RoadmapContent() {
+  usePageTitle("My Roadmap");
   const searchParams = useSearchParams();
 
   // Real roadmaps from API
@@ -211,12 +185,16 @@ function RoadmapContent() {
   const initialSlug = searchParams.get("company") ?? companies[0]?.slug ?? "";
   const [activeSlug, setActiveSlug] = useState(initialSlug);
 
+  // Stable primitive list of slugs — the old effect depended on `companies`,
+  // a fresh array identity each render, causing it to fire on EVERY render.
+  const companySlugs = useMemo(() => companies.map((c) => c.slug), [companies]);
+
   useEffect(() => {
     const slug = searchParams.get("company");
-    if (slug && companies.some((c) => c.slug === slug)) {
+    if (slug && companySlugs.includes(slug)) {
       setActiveSlug(slug);
     }
-  }, [searchParams, companies]);
+  }, [searchParams, companySlugs]);
 
   const exploreSuggestions = allCompanies
     .filter((c: any) => !companies.some(rm => rm.slug === c.slug))
@@ -227,8 +205,10 @@ function RoadmapContent() {
       initial: c.name.charAt(0),
       // BUG-R11 FIX: c.type doesn't exist on Company model — use c.category
       role: c.category || "SDE-1",
-      totalXP: (c.questionCount || 0) * 10,
-      weeks: 8,
+      // HONESTY FIX: these were fabricated (count*10 XP, fixed 8 weeks). The
+      // real plan length is user-chosen at add-time, so show the question pool
+      // size instead of inventing an XP total and a duration.
+      questions: c.questionCount ?? null,
     }));
 
   const handleRemove = async (slug: string) => {
@@ -352,7 +332,8 @@ function RoadmapContent() {
       {/* ── Active Roadmap Detail View ── */}
       <div id="roadmap-curriculum">
         <h2 className="text-lg font-semibold text-gray-900 mb-5 border-t pt-8">Roadmap Curriculum</h2>
-        <RoadmapCurriculumView company={activeCompany} />
+        {/* key forces a synchronous remount on company switch — no flicker */}
+        <RoadmapCurriculumView key={activeCompany.slug} company={activeCompany} />
       </div>
     </div>
   );
@@ -508,7 +489,7 @@ function WeekQuestions({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                className="text-blue-500 hover:text-blue-700 p-1 rounded-md hover:bg-blue-50 transition-colors"
+                className="text-blue-500 hover:text-blue-700 p-1 rounded-xl hover:bg-blue-50 transition-colors"
                 aria-label={`Open ${title} on LeetCode`}
               >
                 <ExternalLink className="w-4 h-4" />
@@ -524,26 +505,23 @@ function WeekQuestions({
 function RoadmapCurriculumView({ company }: { company: UserRoadmapCompany }) {
   const [expandedWeek, setExpandedWeek] = useState<number | null>(company.currentWeek);
 
-  // Sync expanded week when company changes
+  // Sync expanded week when the selected company changes.
+  // CLEANUP: this used to defer via setTimeout(...,0), which made the accordion
+  // visibly collapse/re-expand one tick late on every switch. A keyed remount
+  // (below) resets state synchronously; this effect is only a fallback for
+  // in-place data refreshes of the SAME company (e.g. SWR revalidation).
   useEffect(() => {
+    setExpandedWeek(company.currentWeek);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    setTimeout(() => setExpandedWeek(company.currentWeek), 0);
   }, [company.slug]);
 
-  const logoUrl = getLogoUrl(company.slug);
-
+  
   return (
     <div className="pb-12">
       {/* Hero Header */}
       <div className="bg-white border border-gray-200 rounded-xl p-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-8 shadow-sm">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 bg-gray-50 rounded-xl flex items-center justify-center border border-gray-200 shrink-0">
-            {logoUrl ? (
-              <img src={logoUrl} alt={company.name} className="w-8 h-8 object-contain" />
-            ) : (
-              <span className={`text-xl font-bold text-blue-600`}>{company.initial}</span>
-            )}
-          </div>
+          <CompanyLogo name={company.name} size={56} />
           <div>
             <h1 className="text-2xl font-bold text-gray-900">{company.name}</h1>
             <p className="text-gray-500 text-sm">{company.role} · {company.totalWeeks}-week plan</p>
@@ -574,7 +552,7 @@ function RoadmapCurriculumView({ company }: { company: UserRoadmapCompany }) {
             </Link>
             <Link
               href={`/companies/${company.slug}`}
-              className="flex items-center justify-center gap-2 bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-semibold transition-all shadow-sm"
+              className="flex items-center justify-center gap-2 bg-white hover:bg-gray-50:bg-slate-800/60 border border-gray-200 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-semibold transition-all shadow-sm"
             >
                Intel
             </Link>
@@ -599,7 +577,7 @@ function RoadmapCurriculumView({ company }: { company: UserRoadmapCompany }) {
               }`}
             >
               <div 
-                className={`p-5 flex items-center justify-between cursor-pointer hover:bg-gray-50/50 ${isLocked ? 'opacity-60 cursor-not-allowed' : ''}`}
+                className={`p-5 flex items-center justify-between cursor-pointer hover:bg-gray-50:bg-slate-800/60/50 ${isLocked ? 'opacity-60 cursor-not-allowed' : ''}`}
                 onClick={() => {
                   if (!isLocked) setExpandedWeek(isExpanded ? null : week.weekNum);
                 }}
@@ -654,7 +632,7 @@ function RoadmapCurriculumView({ company }: { company: UserRoadmapCompany }) {
               </div>
 
               {isExpanded && !isLocked && (
-                <div className="border-t border-gray-100 bg-gray-50/30 p-5">
+                <div className="border-t border-gray-100 bg-gray-50 p-5">
                   <WeekQuestions
                     companySlug={company.slug}
                     topic={week.topic}
@@ -673,7 +651,7 @@ function RoadmapCurriculumView({ company }: { company: UserRoadmapCompany }) {
   );
 }
 
-export default function RoadmapPage() {
+function RoadmapPageInner() {
   return (
     <Suspense
       fallback={
@@ -689,5 +667,14 @@ export default function RoadmapPage() {
     >
       <RoadmapContent />
     </Suspense>
+  );
+}
+
+// Admin feature-toggle gate (Feature Controls → student.roadmap)
+export default function RoadmapPageGate() {
+  return (
+    <FeatureGate feature="student.roadmap" title="My Roadmap">
+      <RoadmapPageInner  />
+    </FeatureGate>
   );
 }

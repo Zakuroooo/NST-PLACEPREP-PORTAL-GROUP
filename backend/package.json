@@ -1,7 +1,7 @@
 {
   "name": "placeprep-backend",
   "version": "1.0.0",
-  "description": "PlacePrep NST Interview Intelligence Portal — Node.js Backend Service Layer",
+  "description": "PlacePrep NST Interview Intelligence Portal \u2014 Node.js Backend Service Layer",
   "private": true,
   "main": "src/index.ts",
   "exports": {
@@ -13,7 +13,8 @@
     "backfill:domains": "ts-node --project tsconfig.json src/scripts/backfill-doubt-domains.ts",
     "backfill:domains:write": "ts-node --project tsconfig.json src/scripts/backfill-doubt-domains.ts --write",
     "typecheck": "tsc --noEmit",
-    "build": "tsc"
+    "build": "tsc",
+    "backfill:mcq": "ts-node --project tsconfig.json src/scripts/backfill-mcq.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

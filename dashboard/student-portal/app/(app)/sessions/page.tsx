@@ -1,5 +1,6 @@
 "use client";
-import { useState, useEffect, useMemo } from "react"; // BUG-FIX C1: useEffect still needed for faculty fetch in BookingDrawer
+import { FeatureGate } from "@/lib/features";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import {
   CalendarDays, Clock, CheckCircle2, XCircle, AlertCircle,
   Video, ChevronLeft, ChevronRight, X, Send, User,
@@ -7,6 +8,7 @@ import {
 import { toast } from "sonner";
 import { useSessions, updateSessionStatus } from "@/lib/hooks"; // BUG-FIX C1: use SWR hook
 import ErrorState from "@/components/ErrorState";
+import { usePageTitle } from "@/lib/use-page-title";
 
 type SessionStatus = "pending" | "confirmed" | "proposed" | "completed" | "cancelled";
 
@@ -88,11 +90,11 @@ function MiniCalendar({ onSelect, selected }: { onSelect: (d: string) => void; s
   return (
     <div className="bg-white border border-gray-200 rounded">
       <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-        <button onClick={prevMonth} className="p-1 hover:bg-gray-100 rounded text-gray-400">
+        <button onClick={prevMonth} className="p-1 hover:bg-gray-100:bg-slate-800 rounded text-gray-400">
           <ChevronLeft className="w-4 h-4" />
         </button>
         <span className="text-sm font-semibold text-gray-800">{MONTHS[viewMonth]} {viewYear}</span>
-        <button onClick={nextMonth} className="p-1 hover:bg-gray-100 rounded text-gray-400">
+        <button onClick={nextMonth} className="p-1 hover:bg-gray-100:bg-slate-800 rounded text-gray-400">
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
@@ -154,11 +156,17 @@ function BookingDrawer({ selectedDate, onClose, onBook }: {
   const [duration, setDuration] = useState<number>(30); // BUG-FIX C2: number not 30 | 60
   const [facultyList, setFacultyList] = useState<FacultyOption[]>([]);
   const [facultyId, setFacultyId] = useState("");
+  const [facultyError, setFacultyError] = useState(false);
+  const [facultyLoading, setFacultyLoading] = useState(true);
 
-  // Faculty list fetch — unchanged
-  useEffect(() => {
+  const loadFaculty = useCallback(() => {
+    setFacultyLoading(true);
+    setFacultyError(false);
     fetch("/api/messages/faculty", { credentials: "include" })
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error(`API ${r.status}`);
+        return r.json();
+      })
       .then((json) => {
         const list: FacultyOption[] = (json?.data?.faculty ?? []).map((f: any) => ({
           id: f.id,
@@ -166,10 +174,15 @@ function BookingDrawer({ selectedDate, onClose, onBook }: {
           subject: f.subject ?? "Faculty",
         }));
         setFacultyList(list);
-        if (list.length > 0) setFacultyId(list[0].id);
+        setFacultyId((prev) => prev || (list.length > 0 ? list[0].id : ""));
       })
-      .catch(() => {});
+      .catch(() => setFacultyError(true))
+      .finally(() => setFacultyLoading(false));
   }, []);
+
+  useEffect(() => {
+    loadFaculty();
+  }, [loadFaculty]);
 
   // BUG-FIX C2: canBook includes duration range validation
   const canBook = topic.trim().length >= 5 && facultyId.length > 0 && duration >= 15 && duration <= 120;
@@ -189,7 +202,12 @@ function BookingDrawer({ selectedDate, onClose, onBook }: {
           {/* Faculty selector */}
           <div>
             <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block">Select Faculty *</label>
-            {facultyList.length === 0 ? (
+            {facultyError ? (
+              <div className="text-xs text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2 flex items-center justify-between gap-2">
+                <span>Couldn&apos;t load faculty list.</span>
+                <button onClick={loadFaculty} className="font-semibold underline shrink-0">Retry</button>
+              </div>
+            ) : facultyLoading ? (
               <p className="text-xs text-gray-400 bg-gray-50 border border-gray-200 rounded px-3 py-2">
                 Loading faculty list...
               </p>
@@ -354,7 +372,7 @@ function SessionCard({ session, onAcceptProposal, onDecline }: { session: Sessio
             </button>
             <button
               onClick={() => onDecline(session.id)}
-              className="flex items-center gap-1 text-xs font-medium border border-gray-300 text-gray-500 px-3 py-1.5 rounded hover:bg-gray-50 hover:border-red-300 hover:text-red-500 transition-colors"
+              className="flex items-center gap-1 text-xs font-medium border border-gray-300 text-gray-500 px-3 py-1.5 rounded hover:bg-gray-50:bg-slate-800/60 hover:border-red-300 hover:text-red-500 transition-colors"
             >
               <XCircle className="w-3 h-3" /> Decline
             </button>
@@ -365,7 +383,8 @@ function SessionCard({ session, onAcceptProposal, onDecline }: { session: Sessio
   );
 }
 
-export default function SessionsPage() {
+function SessionsPageInner() {
+  usePageTitle("Sessions");
   // BUG-FIX C1: removed useState<Session[]> and manual useEffect fetch
   const [pendingSession, setPendingSession] = useState<Session | null>(null); // optimistic-only
   const [selectedDate, setSelectedDate] = useState("");
@@ -388,7 +407,11 @@ export default function SessionsPage() {
         : ""),
       duration: s.durationMin ?? s.durationMins ?? 30, // BUG-FIX C2: number
       status: (s.status === "declined" ? "cancelled" : s.status) as SessionStatus,
-      facultyName: typeof s.facultyId === "object" ? s.facultyId?.fullName ?? "Faculty" : "Faculty",
+      // FIX: facultyName is denormalized on every SessionBooking doc — the old
+      // code only read the populated object path, so cards ALWAYS said "Faculty".
+      facultyName: typeof s.facultyId === "object" && s.facultyId !== null
+        ? s.facultyId?.fullName ?? s.facultyName ?? "Faculty"
+        : s.facultyName ?? "Faculty",
       meetLink: s.meetLink,
       proposedDate: s.proposedDate ?? s.proposedAlternativeAt?.split("T")[0],
       proposedTime: s.proposedTime ?? (s.proposedAlternativeAt
@@ -543,7 +566,7 @@ export default function SessionsPage() {
           <div className="flex items-center gap-0 border border-gray-200 rounded-lg overflow-hidden mb-5 w-fit bg-white shadow-sm p-1">
             {(["upcoming", "past"] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
-                className={`px-5 py-1.5 text-xs font-bold capitalize rounded-md transition-colors ${
+                className={`px-5 py-1.5 text-xs font-bold capitalize rounded-xl transition-colors ${
                   tab === t ? "bg-gray-900 text-white shadow" : "text-gray-500 hover:text-gray-900"
                 }`}
               >
@@ -571,11 +594,11 @@ export default function SessionsPage() {
         {/* Right: Info Card */}
         <div>
           <div className="bg-gradient-to-br from-blue-600 to-indigo-700 rounded-xl p-4 text-white shadow-md relative overflow-hidden">
-            <div className="absolute top-0 right-0 -mr-4 -mt-4 w-24 h-24 rounded-full bg-white/10 blur-xl"></div>
+            <div className="absolute top-0 right-0 -mr-4 -mt-4 w-24 h-24 rounded-full bg-white blur-xl"></div>
 
             <div className="relative z-10">
               <div className="flex items-center gap-3 mb-3">
-                <div className="bg-white/20 w-8 h-8 rounded-lg flex items-center justify-center backdrop-blur-sm border border-white/10 shrink-0">
+                <div className="bg-white w-8 h-8 rounded-lg flex items-center justify-center backdrop-blur-sm border border-white/10 shrink-0">
                   <User className="w-4 h-4 text-white" />
                 </div>
                 <div>
@@ -596,7 +619,7 @@ export default function SessionsPage() {
                 </li>
               </ul>
 
-              <div className="bg-white/10 rounded-lg p-2.5 backdrop-blur-sm border border-white/10 text-[9px] leading-tight text-blue-50">
+              <div className="bg-white rounded-lg p-2.5 backdrop-blur-sm border border-white/10 text-[9px] leading-tight text-blue-50">
                 Sessions are subject to faculty availability. Please book at least 24 hours in advance.
               </div>
             </div>
@@ -608,5 +631,14 @@ export default function SessionsPage() {
         <BookingDrawer selectedDate={selectedDate} onClose={() => setShowBooking(false)} onBook={handleBook} />
       )}
     </div>
+  );
+}
+
+// Admin feature-toggle gate (Feature Controls → student.sessions)
+export default function SessionsPageGate() {
+  return (
+    <FeatureGate feature="student.sessions" title="Session Booking">
+      <SessionsPageInner  />
+    </FeatureGate>
   );
 }

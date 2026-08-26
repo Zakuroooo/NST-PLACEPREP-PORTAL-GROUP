@@ -56,11 +56,15 @@ export const studentService = {
       profile = await this.getProfile(userId); // Use the robust getProfile
     }
 
+    // DATA-INTEGRITY: seeded demo completions (isSeeded:true) must never count
+    // toward a user's real progress — a fresh account shows honest zeros.
+    const realCompletionFilter = {
+      studentId: new mongoose.Types.ObjectId(userId),
+      isSeeded: { $ne: true },
+    };
     const [roadmaps, problemsSolved] = await Promise.all([
       roadmapRepository.findByStudentId(userId),
-      QuestionCompletion.countDocuments({
-        studentId: new mongoose.Types.ObjectId(userId),
-      }),
+      QuestionCompletion.countDocuments(realCompletionFilter),
     ]);
 
     // BUG-FIX A3: align prepScore formula with frontend breakdown bars (single source of truth)
@@ -73,15 +77,18 @@ export const studentService = {
     const xpScore       = Math.min((profile.xpTotal / 5000) * 100, 100) * 0.25;
     const prepScore     = Math.round(practiceScore + streakScore + xpScore);
 
-    // 30-day activity chart
+    // Activity charts — 30 days for the dashboard mini-chart, 365 days so the
+    // Progress-page heatmap renders REAL history instead of an empty grid.
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    const yearAgo = new Date();
+    yearAgo.setDate(yearAgo.getDate() - 365);
 
-    const activity = await QuestionCompletion.aggregate([
+    const activityAgg = QuestionCompletion.aggregate([
       {
         $match: {
-          studentId: new mongoose.Types.ObjectId(userId),
-          completedAt: { $gte: thirtyDaysAgo },
+          ...realCompletionFilter,
+          completedAt: { $gte: yearAgo },
         },
       },
       {
@@ -95,10 +102,100 @@ export const studentService = {
       { $sort: { _id: 1 } },
     ]);
 
-    const weeklyActivity = activity.map((a: { _id: string; count: number }) => ({
-      date: a._id,
-      count: a.count,
-    }));
+    const [activity, recentActivity] = await Promise.all([
+      activityAgg,
+      // last 30 days slice for the dashboard chart
+      QuestionCompletion.aggregate([
+        {
+          $match: {
+            ...realCompletionFilter,
+            completedAt: { $gte: thirtyDaysAgo },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: { format: '%Y-%m-%d', date: '$completedAt', timezone: 'Asia/Kolkata' },
+            },
+            count: { $sum: 1 },
+          },
+        },
+        { $sort: { _id: 1 } },
+      ]),
+    ]);
+
+    /**
+     * STREAKS — computed LIVE from real completion days instead of trusting
+     * profile counters that seed data (or old bugs) may have inflated.
+     * currentStreak: consecutive active days ending today or yesterday.
+     * bestStreak: longest run of consecutive active days in the past year.
+     */
+    const computeStreaks = (
+      pairs: { date: string; count: number }[]
+    ): { currentStreak: number; bestStreak: number } => {
+      if (!pairs.length) return { currentStreak: 0, bestStreak: 0 };
+      // Sorted set of local YYYY-MM-DD keys with activity
+      const days = [...new Set(pairs.map((p) => p.date))].sort();
+      const daySet = new Set(days);
+      const DAY_MS = 86_400_000;
+
+      // Best run
+      let best = 0;
+      let run = 0;
+      let prev: Date | null = null;
+      for (const d of days) {
+        const cur = new Date(`${d}T00:00:00`);
+        if (prev && Math.round((cur.getTime() - prev.getTime()) / DAY_MS) === 1) {
+          run += 1;
+        } else {
+          run = 1;
+        }
+        best = Math.max(best, run);
+        prev = cur;
+      }
+
+      // Current run must end today or yesterday
+      let currentStreak = 0;
+      const cursor = new Date();
+      cursor.setHours(0, 0, 0, 0);
+      const keyFor = (dt: Date) => {
+        const local = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000);
+        return local.toISOString().split('T')[0];
+      };
+      if (!daySet.has(keyFor(cursor))) {
+        cursor.setTime(cursor.getTime() - DAY_MS); // allow "yesterday" anchors
+      }
+      while (daySet.has(keyFor(cursor))) {
+        currentStreak += 1;
+        cursor.setTime(cursor.getTime() - DAY_MS);
+      }
+
+      return { currentStreak, bestStreak: Math.max(best, currentStreak) };
+    };
+
+    const toPairs = (rows: { _id: string; count: number }[]) =>
+      rows.map((a) => ({ date: a._id, count: a.count }));
+    const weeklyActivity = toPairs(recentActivity);   // kept for dashboard compat
+    const yearlyActivity = toPairs(activity);         // full-year heatmap data
+
+    // Difficulty breakdown of everything the student has actually completed
+    const difficultyAgg = await QuestionCompletion.aggregate([
+      { $match: { ...realCompletionFilter } },
+      {
+        $lookup: {
+          from: 'questions',
+          localField: 'questionId',
+          foreignField: '_id',
+          as: 'question',
+        },
+      },
+      { $unwind: '$question' },
+      { $group: { _id: '$question.difficulty', count: { $sum: 1 } } },
+    ]);
+    const byDifficulty: Record<string, number> = { Easy: 0, Medium: 0, Hard: 0 };
+    difficultyAgg.forEach((d: { _id: string; count: number }) => {
+      if (d._id) byDifficulty[d._id] = d.count;
+    });
 
     // Get latest activity
     const latestCompletion = await QuestionCompletion.findOne({
@@ -115,15 +212,55 @@ export const studentService = {
       };
     }
 
+    const { currentStreak, bestStreak } = computeStreaks(yearlyActivity);
+
+    // ── Codolio-style extras ─────────────────────────────────────────
+    // Daily goal progress (today's REAL solves vs the user's target)
+    const todayKey = (() => {
+      const d = new Date();
+      const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+      return local.toISOString().split('T')[0];
+    })();
+    const todaySolved = yearlyActivity.find((a) => a.date === todayKey)?.count ?? 0;
+    const dailyGoal = profile.dailyGoal ?? 5;
+
+    // Batch rank by XP (single indexed count — cheap even at 10k users)
+    let batchRank: number | null = null;
+    if (profile.batch) {
+      batchRank =
+        (await StudentProfile.countDocuments({
+          batch: profile.batch,
+          xpTotal: { $gt: profile.xpTotal ?? 0 },
+        })) + 1;
+    }
+
     return {
       xpTotal: profile.xpTotal,
-      currentStreakDays: profile.currentStreakDays,
+      // LIVE COMPUTED from real (non-seeded) completions — never seed-inflated
+      currentStreakDays: currentStreak,
+      bestStreakDays: bestStreak,
       problemsSolved,
       prepScore,
+      // SINGLE SOURCE OF TRUTH: the dashboard previously re-implemented this
+      // formula client-side with its own magic numbers (5000/30). Now shipped
+      // from the same place the score is computed.
+      prepTargets: { xp: 5000, streak: 30 },
       companiesOnRoadmap: roadmaps.length,
       weeklyActivity,
+      yearlyActivity,
+      byDifficulty,
+      easySolved: byDifficulty.Easy ?? 0,
+      mediumSolved: byDifficulty.Medium ?? 0,
+      hardSolved: byDifficulty.Hard ?? 0,
       onboardingComplete: profile.onboardingComplete,
       latestActivity,
+      // Codolio-inspired fields
+      todaySolved,
+      dailyGoal,
+      dailyGoalPct: Math.min(100, Math.round((todaySolved / Math.max(dailyGoal, 1)) * 100)),
+      batchRank,
+      fullName: profile.fullName,
+      batch: profile.batch,
     };
   },
 
@@ -206,7 +343,11 @@ export const studentService = {
       return { xpEarned: existing.xpEarned ?? 0, totalXp: 0, alreadyCompleted: true };
     }
 
-    const xpEarned = XP_BY_DIFFICULTY[question.difficulty] || 10;
+    // Coerce defensively — some scraped docs lack difficulty, and generic-pool
+    // questions carry companySlug: null (both previously 500'd the save).
+    const safeDifficulty: 'Easy' | 'Medium' | 'Hard' =
+      question.difficulty === 'Easy' || question.difficulty === 'Hard' ? question.difficulty : 'Medium';
+    const xpEarned = XP_BY_DIFFICULTY[safeDifficulty] || 10;
 
     // Atomic: save completion + add XP
     await Promise.all([
@@ -214,8 +355,8 @@ export const studentService = {
         studentId: oid,
         questionId: qid,
         roadmapId: roadmapId ? new mongoose.Types.ObjectId(roadmapId) : undefined,
-        companySlug: question.companySlug,
-        difficulty: question.difficulty,
+        companySlug: question.companySlug ?? null,
+        difficulty: safeDifficulty,
         xpEarned,
       }),
       studentRepository.addXp(userId, xpEarned),
@@ -229,6 +370,28 @@ export const studentService = {
         if (activeWeek) {
           await roadmapRepository.incrementWeekProgress(roadmapId, activeWeek.weekNumber);
         }
+      }
+    } else {
+      // ROADMAP ↔ PRACTICE MAPPING FIX:
+      // Completion came from the Practice page (no roadmapId). Find any roadmap
+      // week that contains this question and advance THAT week, so solving in
+      // Practice is reflected on the Roadmap automatically (completions are
+      // keyed by questionId, so the reverse direction already works).
+      try {
+        const UserRoadmap = await import('../models/UserRoadmap').then(m => m.default);
+        const linkedRoadmap = await UserRoadmap.findOne({
+          studentId: oid,
+          'weeks.questionIds': qid,
+        });
+        if (linkedRoadmap) {
+          const week = (linkedRoadmap.weeks as { questionIds: mongoose.Types.ObjectId[]; weekNumber: number }[])
+            .find((w) => w.questionIds.some((id) => id.equals(qid)));
+          if (week) {
+            await roadmapRepository.incrementWeekProgress(String(linkedRoadmap._id), week.weekNumber);
+          }
+        }
+      } catch (_mappingErr) {
+        // Mapping failure must never block a practice completion
       }
     }
 
@@ -288,19 +451,24 @@ export const studentService = {
     ]);
 
     // If this question was part of a roadmap, decrement doneQuestions
-    if (completion.roadmapId) {
-      const roadmap = await import('../models/UserRoadmap').then(m => m.default);
-      const rm = await roadmap.findById(completion.roadmapId);
+    {
+      const UserRoadmap = await import('../models/UserRoadmap').then(m => m.default);
+      // Prefer the explicit roadmapId on the completion; otherwise locate the
+      // roadmap week containing this question (practice-side completions).
+      const rm = completion.roadmapId
+        ? await UserRoadmap.findById(completion.roadmapId)
+        : await UserRoadmap.findOne({ studentId: oid, 'weeks.questionIds': qid });
       if (rm) {
-        // Find the week this question belonged to (by companySlug match)
-        const activeWeek = rm.weeks.find((w: any) => w.status === 'active' || w.status === 'done');
-        if (activeWeek && activeWeek.doneQuestions > 0) {
-          activeWeek.doneQuestions -= 1;
-          // If week was marked done but now has undone questions, reactivate it
-          if (activeWeek.status === 'done' && activeWeek.doneQuestions < activeWeek.totalQuestions) {
-            activeWeek.status = 'active';
+        // Find the exact week that holds this question; fall back to the active week.
+        const qidObj = qid;
+        const targetWeek =
+          (rm.weeks as any[]).find((w) => w.questionIds?.some((id: any) => id.equals(qidObj))) ??
+          rm.weeks.find((w: any) => w.status === 'active' || w.status === 'done');
+        if (targetWeek && targetWeek.doneQuestions > 0) {
+          targetWeek.doneQuestions -= 1;
+          if (targetWeek.status === 'done' && targetWeek.doneQuestions < targetWeek.totalQuestions) {
+            targetWeek.status = 'active';
           }
-          // Recalculate pctComplete
           const totalQ = rm.weeks.reduce((acc: number, w: any) => acc + w.totalQuestions, 0);
           const doneQ = rm.weeks.reduce((acc: number, w: any) => acc + w.doneQuestions, 0);
           rm.pctComplete = totalQ > 0 ? Math.round((doneQ / totalQ) * 100) : 0;
@@ -310,57 +478,83 @@ export const studentService = {
     }
   },
 
-  async getLeaderboard(batch?: string, period?: string) {
-    // Build period filter for xpTotal aggregation if needed
+  /**
+   * Leaderboard. period='this-week'|'this-month' ranks by questions completed in
+   * the WINDOW; otherwise by all-time XP.
+   *
+   * SCALE FIX (10k users): the old monthly path loaded EVERY profile and ran one
+   * countDocuments PER STUDENT (~10k queries per view). Both paths are now a
+   * single aggregation. Also returns lastActivity + windowScore so the UI can
+   * show real columns instead of dead "—" placeholders, and supports server-side
+   * `search` (client-side filtering can't find anyone outside the top 100).
+   */
+  async getLeaderboard(batch?: string, period?: string, search?: string) {
     let sinceDate: Date | undefined;
-    if (period === 'this-week') {
-      sinceDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    } else if (period === 'this-month') {
-      sinceDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    }
+    if (period === 'this-week') sinceDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    else if (period === 'this-month') sinceDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
-    let profiles;
+    // Escape user search input for regex safety
+    const escapedSearch = search?.trim()
+      ? search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      : undefined;
+
+    interface Row {
+      profile: any;
+      score?: number;
+      lastActivity?: Date;
+    }
+    let rows: Row[];
+
     if (sinceDate) {
-      // Period-filtered: rank by questions completed in the window
+      // Window leaderboard — ONE aggregation: completions → group → join profiles
+      const pipeline: mongoose.PipelineStage[] = [
+        { $match: { completedAt: { $gte: sinceDate }, isSeeded: { $ne: true } } },
+        { $group: { _id: '$studentId', score: { $sum: 1 }, lastActivity: { $max: '$completedAt' } } },
+        { $lookup: { from: 'studentprofiles', localField: '_id', foreignField: 'userId', as: 'profile' } },
+        { $unwind: '$profile' },
+        ...(batch ? [{ $match: { 'profile.batch': batch } }] : []),
+        ...(escapedSearch ? [{ $match: { 'profile.fullName': { $regex: escapedSearch, $options: 'i' } } }] : []),
+        { $sort: { score: -1, lastActivity: -1 as const } },
+        { $limit: 100 },
+      ];
+      const agg = await QuestionCompletion.aggregate(pipeline);
+      rows = agg.map((r: any) => ({ profile: r.profile, score: r.score, lastActivity: r.lastActivity }));
+    } else {
+      // All-time XP ranking with optional search — single indexed query
       const filter: Record<string, unknown> = {};
       if (batch) filter.batch = batch;
-      const all = await StudentProfile.find(filter).lean();
-      // Score = XP earned from question completions in the window
-      const scored = await Promise.all(
-        all.map(async (p) => {
-          const count = await QuestionCompletion.countDocuments({
-            studentId: p.userId,  // QuestionCompletion refs User, not StudentProfile
-            completedAt: { $gte: sinceDate },
-          });
-          return { profile: p, score: count };
-        })
-      );
-      scored.sort((a, b) => b.score - a.score);
-      profiles = scored.slice(0, 100).map((s) => s.profile);
-    } else {
-      profiles = await studentRepository.getLeaderboard(batch, 100);
+      if (escapedSearch) filter.fullName = { $regex: escapedSearch, $options: 'i' };
+      const profiles = await StudentProfile.find(filter)
+        .sort({ xpTotal: -1 })
+        .limit(100)
+        .lean();
+      rows = profiles.map((p) => ({ profile: p }));
     }
 
     // Batch-fetch doubts + session counts to avoid N+1
-    const profileIds = profiles.map((p) => p._id.toString());
+    const profileIds = rows.map((r) => r.profile._id.toString());
     const [doubtCounts, sessionCounts] = await Promise.all([
       Promise.all(profileIds.map((id) => doubtRepository.countByStudentIdAndStatus(id))),
       Promise.all(profileIds.map((id) => sessionRepository.countByStudentId(id))),
     ]);
 
-    return profiles.map((p, i) => {
+    return rows.map((row, i) => {
+      const p = row.profile;
       const nameParts = (p.fullName || '').trim().split(' ');
       const initials = nameParts.length >= 2
         ? `${nameParts[0][0]}${nameParts[nameParts.length - 1][0]}`.toUpperCase()
         : (p.fullName?.slice(0, 2) ?? 'ST').toUpperCase();
       return {
-        rank: i + 1,
+        rank: i + 1 as number | string, // '100+' placeholder when the user is outside top-100
         studentId: p.userId.toString(),
         name: p.fullName,
         initials,
         batch: p.batch,
         branch: p.branch,
         xp: p.xpTotal ?? 0,
+        // Real metrics for the UI columns:
+        windowScore: row.score ?? null,                       // solved within the active window (null on all-time)
+        lastActivity: row.lastActivity?.toISOString?.() ?? p.lastActiveAt?.toISOString?.() ?? null,
         tasksCompleted: sessionCounts[i] ?? 0,
         doubtsRaised: doubtCounts[i] ?? 0,
         placementStatus: p.placementStatus,
@@ -386,7 +580,7 @@ export const studentService = {
     const result = await QuestionCompletion.aggregate([
       // BUG-FIX D2: filter completions to roadmap companies first (no extra DB round-trip)
       ...slugFilter,
-      { $match: { studentId: studentObjId } },
+      { $match: { studentId: studentObjId, isSeeded: { $ne: true } } },
       {
         $lookup: {
           from: 'questions',

@@ -162,39 +162,68 @@ export function useProgress() {
   });
 }
 
+/** Role-specific topic frequency for a company — powers real Focus Areas. */
+export function useCompanyTopics(slug: string | null, role?: string) {
+  const qs = role ? `?role=${encodeURIComponent(role)}` : '';
+  return useSWR(slug ? `/api/companies/${slug}/topics${qs}` : null, fetcher, {
+    revalidateOnFocus: false,
+    dedupingInterval: 300_000,
+  });
+}
+
+/** Personal practice analytics for the Progress page "Practice" tab. */
+export function usePracticeMyStats() {
+  return useSWR('/api/practice/my-stats', fetcher, {
+    revalidateOnFocus: true,
+    dedupingInterval: 30_000,
+  });
+}
+
 // ── Notifications ──────────────────────────────────────────────────────────
 export function useNotifications() {
   const { data, error, isLoading, mutate } = useSWR('/api/notifications', fetcher, {
     revalidateOnFocus: true,
-    refreshInterval: 30_000, // poll every 30s for new notifications
-    dedupingInterval: 15_000,
+    refreshInterval: 15_000, // near real-time: poll every 15s (SWR pauses while tab hidden)
+    dedupingInterval: 5_000,
   });
   return { data, error, isLoading, mutate };
 }
 
 /**
  * Unread notification badge count.
- * Previously a hand-rolled setInterval in Navbar.tsx that ran on every page in
- * addition to useNotifications' own 30s poll — two timers hitting the same
- * subsystem. Going through SWR means it dedupes, shares cache, and stops
- * polling while the tab is hidden.
+ * Kept in lock-step with the notifications list: any mark-as-read action
+ * mutates this key too, so the badge can never drift out of sync with
+ * "Mark as read" buttons.
  */
+const UNREAD_COUNT_KEY = '/api/notifications/unread-count';
+
 export function useUnreadNotificationCount(): number {
-  const { data } = useSWR('/api/notifications/unread-count', fetcher, {
-    refreshInterval: 60_000,
-    dedupingInterval: 30_000,
+  const { data } = useSWR(UNREAD_COUNT_KEY, fetcher, {
+    refreshInterval: 10_000,
+    dedupingInterval: 5_000,
     revalidateOnFocus: true,
   });
   return data?.unreadCount ?? 0;
 }
 
-export async function markNotificationRead(id: string) {  await apiFetch(`/api/notifications/${id}`, { method: 'PATCH' });
-  await globalMutate('/api/notifications');
+export async function markNotificationRead(id: string) {
+  await apiFetch(`/api/notifications/${id}`, { method: 'PATCH' });
+  // Revalidate BOTH the list and the badge so they can never drift apart.
+  await Promise.all([
+    globalMutate('/api/notifications'),
+    globalMutate(UNREAD_COUNT_KEY),
+  ]);
 }
 
 export async function markAllNotificationsRead() {
+  // Optimistically zero the badge for instant feedback…
+  globalMutate(UNREAD_COUNT_KEY, { unreadCount: 0 }, { revalidate: false });
   await apiFetch('/api/notifications/read-all', { method: 'POST' });
-  await globalMutate('/api/notifications');
+  // …then confirm with fresh data for both badge and list.
+  await Promise.all([
+    globalMutate('/api/notifications'),
+    globalMutate(UNREAD_COUNT_KEY),
+  ]);
 }
 
 // ── Doubts ─────────────────────────────────────────────────────────────────
@@ -282,15 +311,19 @@ export async function submitExperience(data: Record<string, unknown>) {
 }
 
 // ── Leaderboard ─────────────────────────────────────────────────────────────
-export function useLeaderboard(options?: { batch?: string; period?: string }) {
+export function useLeaderboard(options?: { batch?: string; period?: string; search?: string }) {
   const params = new URLSearchParams();
   if (options?.batch) params.set('batch', options.batch);
-  if (options?.period) params.set('period', options.period);
+  if (options?.period && options.period !== 'alltime') params.set('period', options.period);
+  if (options?.search?.trim()) params.set('search', options.search.trim());
   const qs = params.toString();
   const key = qs ? `/api/leaderboard?${qs}` : '/api/leaderboard';
   return useSWR(key, fetcher, {
     revalidateOnFocus: false,
-    dedupingInterval: 60_000,
+    dedupingInterval: 30_000,
+    // keepPreviousData: switching period/search keeps the old table visible
+    // with a subtle "Updating…" pill instead of flashing to an empty spinner.
+    keepPreviousData: true,
   });
 }
 
@@ -332,7 +365,11 @@ export function usePractice(filters: {
   if (filters.limit) qs.append("limit", String(filters.limit));
 
   const key = filters.enabled === false ? null : `/api/practice?${qs.toString()}`;
-  return useSWR(key, practiceFetcher);
+  return useSWR(key, practiceFetcher, {
+    // keepPreviousData: changing filters/page keeps the current list rendered
+    // instead of flashing empty while the new page loads (10k-user polish).
+    keepPreviousData: true,
+  });
 }
 
 export function useTopics() {
@@ -348,6 +385,22 @@ export function usePracticeCategories() {
     revalidateOnFocus: false,
     dedupingInterval: 300_000,
   });
+}
+
+/**
+ * Set of question IDs this student has already completed.
+ * Used to render ✓ Solved state in Practice and Roadmap and to prevent
+ * duplicate completion submissions.
+ */
+export function useCompletedQuestions() {
+  const { data, error, isLoading, mutate } = useSWR('/api/user/me/completed-questions', fetcher, {
+    revalidateOnFocus: false,
+    dedupingInterval: 60_000,
+  });
+  const set = new Set<string>(
+    ((data?.completedQuestions ?? []) as { questionId: string }[]).map(c => c.questionId)
+  );
+  return { completedSet: set, isLoading, error, mutate };
 }
 
 export async function completeQuestion(questionId: string, roadmapId?: string) {

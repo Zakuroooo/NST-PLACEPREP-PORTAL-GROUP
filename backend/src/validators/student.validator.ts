@@ -30,6 +30,8 @@ export const updateProfileSchema = z.object({
   targetCategories: z.array(z.string()).optional(),
   targetCompanySlugs: z.array(z.string()).optional(),
   prepWeeksCommitted: z.number().int().min(4).max(52).optional(),
+  /** Codolio-style daily solve target */
+  dailyGoal: z.number().int().min(1).max(50).optional(),
   topicSelfRatings: z.record(z.string(), z.number()).optional(),
 });
 

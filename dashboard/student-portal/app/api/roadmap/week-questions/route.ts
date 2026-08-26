@@ -30,9 +30,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     // This is the primary path — it guarantees each week shows exactly the set
     // assigned during roadmap generation (no cross-week duplicates possible).
     if (idsParam) {
-      const ids = idsParam.split(',').filter(Boolean).slice(0, 30);
+      // CRITICAL FIX: the old `.slice(0, 30)` silently dropped stored IDs beyond
+      // 30 — with ~5 questions/week a multi-week roadmap deterministically lost
+      // entire weeks ("No questions found"). A roadmap can legitimately carry
+      // 24 weeks × 15 questions = 360 ids; cap generously at 1000 instead.
+      const ids = idsParam.split(',').filter(Boolean).slice(0, 1000);
       const questions = await questionRepository.findByIds(ids);
-      return successResponse({ questions, total: questions.length });
+      // Preserve the caller's order (findByIds returns DB order)
+      const byId = new Map(questions.map((q) => [String(q._id), q]));
+      const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
+      return successResponse({ questions: ordered, total: ordered.length });
     }
 
     // Fallback: topic + frequency query for old roadmaps with no stored IDs.

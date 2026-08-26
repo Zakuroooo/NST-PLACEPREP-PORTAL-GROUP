@@ -34,6 +34,8 @@ export interface IStudentProfile extends Document {
   topicSelfRatings: Map<string, number>;
   targetCompanySlugs: string[];
   prepWeeksCommitted: number;
+  /** Codolio-style daily solve target (questions/day) */
+  dailyGoal: number;
   onboardingCompletedAt?: Date;
   questionsCompletedCount?: number;
   doubtsRaisedCount?: number;
@@ -100,6 +102,7 @@ const StudentProfileSchema = new Schema<IStudentProfile>(
     },
     targetCompanySlugs: { type: [String], default: [] },
     prepWeeksCommitted: { type: Number, default: 12 },
+    dailyGoal: { type: Number, default: 5, min: 1, max: 50 },
     onboardingCompletedAt: { type: Date },
     questionsCompletedCount: { type: Number, default: 0 },
     doubtsRaisedCount: { type: Number, default: 0 },

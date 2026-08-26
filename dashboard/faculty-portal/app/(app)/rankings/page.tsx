@@ -1,4 +1,5 @@
 "use client";
+import { FeatureGate } from "@/lib/use-features";
 
 import { useState } from "react";
 import { Building2, ArrowDownAZ, ArrowUpNarrowWide, ArrowDownWideNarrow, Search, Trophy } from "lucide-react";
@@ -18,7 +19,7 @@ type CompanyRanking = {
 
 type SortOption = "name_asc" | "name_desc" | "score_asc" | "score_desc";
 
-export default function RankingsPage() {
+function RankingsPageInner() {
   const [sortOption, setSortOption] = useState<SortOption>("score_desc");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -196,5 +197,15 @@ export default function RankingsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+
+// Admin feature-toggle gate (Feature Controls → faculty.rankings)
+export default function RankingsPageGate() {
+  return (
+    <FeatureGate feature="faculty.rankings" title="Company Rankings">
+      <RankingsPageInner />
+    </FeatureGate>
   );
 }

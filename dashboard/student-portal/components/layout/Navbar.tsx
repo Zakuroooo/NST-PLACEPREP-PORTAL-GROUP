@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Bell, Zap, Menu } from "lucide-react";
 import { useNavbar } from "@/lib/navbar-context";
 import { useProfile, useUnreadNotificationCount } from "@/lib/hooks";
+import { useFeatures } from "@/lib/features";
 
 export default function Navbar() {
   const { data: profile } = useProfile();
@@ -13,10 +14,10 @@ export default function Navbar() {
     xp: profile.xpTotal
   } : null;
 
-  const { isMobileMenuOpen, setMobileMenuOpen } = useNavbar();
+  const { isMobileMenuOpen, setMobileMenuOpen, isSidebarCollapsed } = useNavbar();
   const unreadCount = useUnreadNotificationCount();
+  const notificationsOn = useFeatures().isEnabled("student.notifications");
 
-  // BUG-FIX: derive XP from live profile data (was hardcoded 2450 fallback)
   const xp = user?.xp ?? 0;
 
   return (
@@ -31,12 +32,15 @@ export default function Navbar() {
       </button>
 
       {/* Logo */}
-      <div className="flex items-center gap-2 lg:w-[216px] shrink-0">
-        <div className="bg-blue-700 rounded px-2 py-1 text-white font-bold text-xs">NST</div>
-        <span className="font-bold text-gray-900 text-sm hidden sm:inline-block">PlacePrep</span>
-      </div>
+      <Link href="/dashboard" className={`flex items-center gap-2 shrink-0 transition-all ${isSidebarCollapsed ? "lg:w-[64px] lg:justify-center" : "lg:w-[224px]"}`}>
+        <div className="bg-gradient-to-br from-blue-700 to-indigo-600 rounded-lg px-2 py-1 text-white font-bold text-xs">NST</div>
+        {!isSidebarCollapsed && (
+          <span className="font-bold text-gray-900 text-sm hidden sm:inline-block tracking-tight">
+            Place<span className="text-blue-600">Prep</span>
+          </span>
+        )}
+      </Link>
 
-      {/* BUG-FIX A1: removed global search bar that was rendered only on /dashboard */}
       <div className="flex-1" />
 
       {/* Right side */}
@@ -44,7 +48,7 @@ export default function Navbar() {
         {/* XP Badge */}
         <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-1 hover:bg-amber-100 transition-colors cursor-default shrink-0">
           <Zap className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-          <span className="text-xs font-bold text-amber-700">{xp.toLocaleString()}</span>
+          <span className="text-xs font-bold text-amber-700 tabular-nums">{xp.toLocaleString()}</span>
           <span className="text-[10px] font-semibold text-amber-500 uppercase tracking-wide">XP</span>
         </div>
 
@@ -52,21 +56,22 @@ export default function Navbar() {
         <div className="w-px h-5 bg-gray-200 shrink-0" />
 
         {/* Notification Bell */}
-        <Link
-          href="/notifications"
-          aria-label="Notifications"
-          className="relative w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 transition-colors text-gray-500 hover:text-gray-700 shrink-0"
-          onClick={() => sessionStorage.setItem("notifications_last_read", new Date().toISOString())}
-        >
-          <Bell className="w-4.5 h-4.5" />
-          {unreadCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] bg-red-500 rounded-full flex items-center justify-center text-[9px] text-white font-bold px-0.5">
-              {unreadCount > 9 ? "9+" : unreadCount}
-            </span>
-          )}
-        </Link>
+        {notificationsOn && (
+          <Link
+            href="/notifications"
+            aria-label="Notifications"
+            className="relative w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 transition-colors text-gray-500 hover:text-gray-700 shrink-0"
+          >
+            <Bell className="w-4.5 h-4.5" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] bg-red-500 rounded-full flex items-center justify-center text-[9px] text-white font-bold px-0.5">
+                {unreadCount > 9 ? "9+" : unreadCount}
+              </span>
+            )}
+          </Link>
+        )}
 
-        {/* Profile Avatar — links to /profile page */}
+        {/* Profile Avatar */}
         <Link
           href="/profile"
           aria-label="Profile"
@@ -81,7 +86,7 @@ export default function Navbar() {
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center text-white text-xs font-bold">
+            <div className="w-full h-full bg-gradient-to-br from-blue-500 to-indigo-700 flex items-center justify-center text-white text-xs font-bold">
               {user?.firstName?.[0] ?? "U"}
             </div>
           )}

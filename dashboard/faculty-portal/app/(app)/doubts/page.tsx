@@ -1,4 +1,5 @@
 "use client";
+import { FeatureGate } from "@/lib/use-features";
 import { useState, useEffect, useRef } from "react";
 import {
   MessageCircle, ChevronDown, ChevronUp,
@@ -236,7 +237,7 @@ function DoubtCard({
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-export default function DoubtsPage() {
+function DoubtsPageInner() {
   const { currentFaculty, updateFacultySolvedCount } = useFaculty();
   const [doubts, setDoubts] = useState<FacultyDoubt[]>([]);
   const [statusFilter, setStatusFilter] = useState<"All" | DoubtStatus>("All");
@@ -516,5 +517,15 @@ export default function DoubtsPage() {
         </>
       )}
     </div>
+  );
+}
+
+
+// Admin feature-toggle gate (Feature Controls → faculty.doubts)
+export default function DoubtsPageGate() {
+  return (
+    <FeatureGate feature="faculty.doubts" title="Doubts & Questions">
+      <DoubtsPageInner />
+    </FeatureGate>
   );
 }

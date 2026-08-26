@@ -1,19 +1,26 @@
 "use client";
+import { FeatureGate } from "@/lib/features";
+import { PageHeader } from "@/components/ui";
 import { Suspense, useState, useMemo, useEffect } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import { toast } from "sonner";
 import {
   ArrowLeft, ExternalLink, Search, X, Monitor, Building, Calculator, Users, Zap,
   GraduationCap, FileText, HelpCircle, SearchX, MousePointerClick, Flame,
-  ChevronDown, Check,
+  CheckCircle2, Circle, Lightbulb, BookOpenCheck,
 } from "lucide-react";
 
 const IconMap: Record<string, React.ElementType> = {
   Monitor, Building, Calculator, Users, Zap, GraduationCap, FileText,
 };
 
-import { usePractice, useCompanies, usePracticeCategories, useTopics } from "@/lib/hooks";
+import {
+  usePractice, usePracticeCategories, useTopics, useCompanies,
+  useCompletedQuestions, usePracticeMyStats, completeQuestion,
+} from "@/lib/hooks";
 import { type Difficulty } from "@/lib/constants";
 import ErrorState from "@/components/ErrorState";
+import { usePageTitle } from "@/lib/use-page-title";
 
 // ── Category config (display metadata keyed by questionType) ─────────────────
 interface CategoryConfig {
@@ -30,9 +37,9 @@ const CATEGORY_CONFIG: Record<string, CategoryConfig> = {
   aptitude_mcq:    { label: "Aptitude",        description: "Quant, logical reasoning, verbal, and puzzles",         iconName: "Calculator",   color: "bg-slate-50",   borderColor: "border-slate-200",  textColor: "text-slate-700"  },
   core_cs_mcq:     { label: "Core CS",         description: "OS, DBMS, computer networks, OOP fundamentals",         iconName: "Monitor",      color: "bg-purple-50",  borderColor: "border-purple-200", textColor: "text-purple-700" },
   system_design:   { label: "System Design",   description: "HLD, distributed systems, scalability patterns",        iconName: "Building",     color: "bg-indigo-50",  borderColor: "border-indigo-200", textColor: "text-indigo-700" },
-  lld:             { label: "LLD",             description: "Low-level design, class diagrams, design patterns",     iconName: "FileText",     color: "bg-teal-50",    borderColor: "border-teal-200",   textColor: "text-teal-700"   },
-  hr_behavioral:   { label: "HR / Behavioral", description: "STAR-format, situational, cultural-fit questions",      iconName: "Users",        color: "bg-green-50",   borderColor: "border-green-200",  textColor: "text-green-700"  },
-  domain_specific: { label: "Domain Specific", description: "Role-specific: frontend, ML, DevOps, and more",         iconName: "GraduationCap",color: "bg-orange-50",  borderColor: "border-orange-200", textColor: "text-orange-700" },
+  lld:             { label: "LLD",             description: "Low-level design, class diagrams, design patterns",     iconName: "FileText",      color: "bg-teal-50",    borderColor: "border-teal-200",   textColor: "text-teal-700"   },
+  hr_behavioral:   { label: "HR / Behavioral", description: "STAR-format, situational, cultural-fit questions",      iconName: "Users",         color: "bg-green-50",   borderColor: "border-green-200",  textColor: "text-green-700"  },
+  domain_specific: { label: "Domain Specific", description: "Role-specific: frontend, ML, DevOps, and more",         iconName: "GraduationCap", color: "bg-orange-50",  borderColor: "border-orange-200", textColor: "text-orange-700" },
 };
 
 // ── Difficulty badge colours ──────────────────────────────────────────────────
@@ -41,17 +48,243 @@ const diffBadge = (d: string) =>
   d === "Medium" ? "bg-blue-50 text-blue-700 border border-blue-200" :
                    "bg-red-50 text-red-600 border border-red-200";
 
+// ── Quiz modal ───────────────────────────────────────────────────────────────
+interface QuizQuestion {
+  id: string;
+  title: string;
+  diff: string;
+  topic?: string;
+  companies?: string[];
+  hot?: boolean;
+  isMcq?: boolean;
+  options?: { label: string; text: string; isCorrect: boolean }[];
+  explanation?: string;
+  sampleAnswer?: string;
+  keyPoints?: string[];
+  hints?: string[];
+  leetcodeUrl?: string | null;
+}
+
+function QuizModal({
+  question,
+  alreadySolved,
+  onClose,
+}: {
+  question: QuizQuestion;
+  alreadySolved: boolean;
+  onClose: () => void;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(alreadySolved);
+  const [completing, setCompleting] = useState(false);
+  const [solved, setSolved] = useState(alreadySolved);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, [onClose]);
+
+  const isMcq = question.isMcq && question.options?.length;
+  const pickedOption = question.options?.find(o => o.label === picked);
+  const isCorrect = pickedOption?.isCorrect ?? false;
+
+  const handleSubmit = async () => {
+    if (!isMcq || !picked) return;
+    setSubmitted(true);
+    if (!isCorrect) {
+      toast.error("Not quite — check the explanation below.");
+    }
+  };
+
+  const handleComplete = async () => {
+    setCompleting(true);
+    try {
+      await completeQuestion(question.id);
+      setSolved(true);
+      toast.success("Marked as completed — progress updated.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not mark as completed.");
+    } finally {
+      setCompleting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="relative bg-white w-full max-w-2xl max-h-[85vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+        {/* Modal header */}
+        <div className="flex items-start gap-3 px-6 pt-5 pb-4 border-b border-gray-100">
+          <span className={`mt-0.5 shrink-0 text-xs font-semibold rounded-full px-2.5 py-1 ${diffBadge(question.diff)}`}>
+            {question.diff}
+          </span>
+          <h3 className="flex-1 font-bold text-gray-900 leading-snug">{question.title}</h3>
+          <button onClick={onClose} className="p-1 -m-1 text-gray-400 hover:text-gray-600 transition-colors shrink-0" aria-label="Close">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Meta chips */}
+        <div className="px-6 pt-3 flex items-center gap-2 flex-wrap">
+          {question.topic && <span className="text-xs bg-gray-100 text-gray-600 rounded px-1.5 py-0.5">{question.topic}</span>}
+          {question.companies?.slice(0, 3).map(co => (
+            <span key={co} className="text-xs bg-gray-100 text-gray-600 rounded px-1.5 py-0.5 capitalize">{co}</span>
+          ))}
+          {question.hot && (
+            <span className="text-xs bg-red-50 text-red-600 rounded px-1.5 py-0.5">
+              <Flame className="w-3 h-3 mr-1 inline-block" /> Hot
+            </span>
+          )}
+          {solved && (
+            <span className="text-xs bg-green-50 text-green-700 rounded px-1.5 py-0.5 font-medium">✓ Solved</span>
+          )}
+          {!isMcq && question.leetcodeUrl && (
+            <a
+              href={question.leetcodeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs text-blue-600 hover:text-blue-700 inline-flex items-center gap-1"
+            >
+              Solve on LeetCode <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto px-6 py-4">
+          {isMcq ? (
+            <div>
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Select an answer</p>
+              <div className="space-y-2">
+                {question.options!.map((opt) => {
+                  const isPicked = picked === opt.label;
+                  const answered = submitted;
+                  const showCorrect = answered && opt.isCorrect;
+                  const showWrong = answered && isPicked && !opt.isCorrect;
+                  return (
+                    <button
+                      key={opt.label}
+                      disabled={answered}
+                      onClick={() => setPicked(opt.label)}
+                      className={`w-full flex items-start gap-3 text-sm rounded-xl px-4 py-3 border transition-all text-left ${
+                        showCorrect ? "bg-green-50 border-green-400 text-green-900 ring-1 ring-green-300" :
+                        showWrong   ? "bg-red-50 border-red-300 text-red-800" :
+                        answered    ? "bg-white border-gray-200 text-gray-400 opacity-60" :
+                        isPicked    ? "bg-blue-50 border-blue-400 text-blue-900 ring-1 ring-blue-200" :
+                                      "bg-white border-gray-200 text-gray-700 hover:border-blue-300 hover:bg-blue-50/40 cursor-pointer"
+                      }`}
+                    >
+                      <span className={`font-mono text-xs font-bold shrink-0 mt-0.5 w-5 ${showCorrect ? "text-green-600" : showWrong ? "text-red-500" : "text-gray-400"}`}>
+                        {opt.label}
+                      </span>
+                      <span className="flex-1">{opt.text}</span>
+                      {showCorrect && <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0 mt-0.5" />}
+                      {showWrong && <X className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {submitted && question.explanation && (
+                <div className={`mt-4 rounded-xl p-4 border ${
+                  isCorrect ? "bg-green-50 border-green-200" : "bg-slate-50 border-slate-200"
+                }`}>
+                  <p className={`text-xs font-bold uppercase tracking-wide mb-1.5 ${isCorrect ? "text-green-700" : "text-gray-500"}`}>
+                    {isCorrect ? "✓ Correct!" : "Explanation"}
+                  </p>
+                  <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">{question.explanation}</p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4 text-sm text-gray-700">
+              {question.sampleAnswer && (
+                <div>
+                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Model Answer</p>
+                  <p className="font-semibold text-gray-800 leading-relaxed whitespace-pre-line">{question.sampleAnswer}</p>
+                </div>
+              )}
+              {question.explanation && (
+                <div>
+                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Explanation</p>
+                  <p className="text-gray-600 leading-relaxed whitespace-pre-line">{question.explanation}</p>
+                </div>
+              )}
+              {(question.keyPoints?.length ?? 0) > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Key Points</p>
+                  <ul className="list-disc list-inside space-y-1 text-xs text-gray-600">
+                    {question.keyPoints!.map((kp, i) => <li key={i}>{kp}</li>)}
+                  </ul>
+                </div>
+              )}
+              {(question.hints?.length ?? 0) > 0 && (
+                <div className="bg-amber-50 border border-amber-100 rounded-xl p-3">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 mb-1">
+                    <Lightbulb className="w-3.5 h-3.5" /> Hints
+                  </p>
+                  <ul className="list-disc list-inside space-y-1 text-xs text-amber-700/90">
+                    {question.hints!.map((h, i) => <li key={i}>{h}</li>)}
+                  </ul>
+                </div>
+              )}
+              {!question.sampleAnswer && !question.explanation && !question.keyPoints?.length && (
+                <p className="text-xs text-gray-400 italic">
+                  No written answer available — attempt it externally and mark as completed when done.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Footer actions */}
+        <div className="flex items-center gap-3 px-6 py-4 border-t border-gray-100 bg-gray-50">
+          {solved ? (
+            <div className="flex items-center gap-2 text-sm font-medium text-green-700">
+              <BookOpenCheck className="w-4 h-4" /> Completed — great job!
+            </div>
+          ) : (
+            <button
+              onClick={handleComplete}
+              disabled={completing}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors disabled:opacity-60"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              {completing ? "Saving…" : "Mark as Completed"}
+            </button>
+          )}
+          <div className="flex-1" />
+          {isMcq && !submitted && (
+            <button
+              onClick={handleSubmit}
+              disabled={!picked}
+              className="px-4 py-2.5 rounded-lg bg-gray-900 text-white text-sm font-semibold hover:bg-gray-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Submit Answer
+            </button>
+          )}
+          <button
+            onClick={onClose}
+            className="px-4 py-2.5 rounded-lg border border-gray-300 bg-white text-gray-700 text-sm font-medium hover:bg-gray-100:bg-slate-800 transition-colors"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Category card ─────────────────────────────────────────────────────────────
 function CategoryCard({
-  questionType,
-  count,
-  active,
-  onClick,
+  questionType, count, active, onClick,
 }: {
-  questionType: string;
-  count: number;
-  active: boolean;
-  onClick: () => void;
+  questionType: string; count: number; active: boolean; onClick: () => void;
 }) {
   const cfg: CategoryConfig = CATEGORY_CONFIG[questionType] ?? {
     label: questionType, description: "", iconName: "HelpCircle",
@@ -88,11 +321,16 @@ function CategoryCard({
 
 // ── Main practice content (needs Suspense for useSearchParams) ────────────────
 function PracticeContent() {
+  usePageTitle("Practice Zone");
   const searchParams = useSearchParams();
   const router = useRouter();
 
   const [activeQType, setActiveQType] = useState<string | null>(
-    searchParams.get("category") ?? (searchParams.get("company") ? "dsa" : null)
+    // DEEP-LINK FIX: /practice?topic=X used to land users on "select a category"
+    // with the topic silently preselected and zero questions loaded. When a
+    // topic/company arrives without an explicit category, open DSA so results
+    // render immediately.
+    searchParams.get("category") ?? (searchParams.get("company") || searchParams.get("topic") ? "dsa" : null)
   );
   const [search, setSearch] = useState(searchParams.get("search") ?? "");
   const [company, setCompany] = useState(searchParams.get("company") ?? "");
@@ -100,11 +338,12 @@ function PracticeContent() {
   const [difficulty, setDifficulty] = useState<Difficulty | "">(
     (searchParams.get("difficulty") as Difficulty) ?? ""
   );
-  const [onlyMcq, setOnlyMcq] = useState(false);
+  const [onlyUnsolved, setOnlyUnsolved] = useState(false);
+  // MCQ-VISIBILITY: lets students instantly filter to real interactive quizzes
+  const [onlyInteractive, setOnlyInteractive] = useState(false);
+  const isMcqCategory = activeQType === "aptitude_mcq" || activeQType === "core_cs_mcq";
   const [page, setPage] = useState(1);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [revealedId, setRevealedId] = useState<string | null>(null);
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string>>({});
+  const [activeQuiz, setActiveQuiz] = useState<QuizQuestion | null>(null);
 
   // Sync URL when category changes
   useEffect(() => {
@@ -138,68 +377,69 @@ function PracticeContent() {
     difficulty,
     company,
     questionType: activeQType ?? undefined,
-    isMcq: onlyMcq ? true : undefined,
+    isMcq: onlyInteractive ? true : undefined,
     page,
     enabled: activeQType !== null,
   });
 
+  const { completedSet, mutate: mutateCompleted } = useCompletedQuestions();
+  const { mutate: mutateMyStats } = usePracticeMyStats();
+
   const { data: companiesData } = useCompanies();
   const allCompanySlugs = Array.isArray(companiesData) ? companiesData : [];
-
   const { data: topicsData } = useTopics();
   const allTopics = Array.isArray(topicsData) ? topicsData : [];
 
   const rawQuestions: any[] = practiceData?.data ?? [];
   const meta = practiceData?.meta ?? null;
 
-  const allQuestions = rawQuestions.map((q: any) => ({
+  const allQuestions: QuizQuestion[] = rawQuestions.map((q: any) => ({
     ...q,
     id:          q._id ?? q.id,
     title:       q.title       ?? q.problemSummary ?? "",
     diff:        q.diff        ?? q.difficulty     ?? "",
-    xp:          q.xp          ?? q.xpValue        ?? 0,
-    topic:       q.topic       ?? q.topicTag       ?? "",
-    companies:   q.companies   ?? (q.companySlug ? [q.companySlug] : []),
+    topic:       Array.isArray(q.topics) ? q.topics[0] : (q.topicTag ?? ""),
+    companies:   q.companySlug ? [q.companySlug] : [],
     hot:         q.hot         ?? q.isHot          ?? false,
     leetcodeUrl: q.leetcodeUrl ?? null,
   }));
 
   const filteredQuestions = useMemo(() => {
-    if (!activeQType) return [];
-    if (!search.trim()) return allQuestions;
+    let qs = allQuestions;
+    if (onlyUnsolved && completedSet.size >= 0) {
+      qs = qs.filter(q => !completedSet.has(String(q.id)));
+    }
+    if (!search.trim()) return qs;
     const lower = search.toLowerCase();
-    return allQuestions.filter((q: any) => q.title?.toLowerCase().includes(lower));
-  }, [activeQType, allQuestions, search]);
+    return qs.filter(q => q.title?.toLowerCase().includes(lower));
+  }, [allQuestions, search, onlyUnsolved, completedSet]);
+
+  const solvedOnPage = filteredQuestions.filter(q => completedSet.has(String(q.id))).length;
 
   const handleSelectCategory = (qt: string) => {
     setActiveQType(prev => prev === qt ? null : qt);
-    setSearch(""); setCompany(""); setTopic(""); setDifficulty(""); setOnlyMcq(false);
-    setPage(1); setExpandedId(null); setRevealedId(null); setSelectedAnswers({});
+    setSearch(""); setCompany(""); setTopic(""); setDifficulty("");
+    setPage(1); setActiveQuiz(null);
   };
 
-  const toggleExpand = (id: string) => {
-    if (expandedId === id) {
-      setExpandedId(null);
-      setRevealedId(null);
-    } else {
-      setExpandedId(id);
-      setRevealedId(null);
-    }
+  const openQuiz = (q: QuizQuestion) => {
+    setActiveQuiz({ ...q, id: String(q.id) });
   };
 
-  const selectMcqOption = (qId: string, label: string) => {
-    if (selectedAnswers[qId]) return; // locked after first pick
-    setSelectedAnswers(prev => ({ ...prev, [qId]: label }));
+  const closeQuiz = () => {
+    setActiveQuiz(null);
+    // refresh solved-state + stats so the list reflects new completions
+    mutateCompleted();
+    mutateMyStats();
   };
 
   return (
     <div>
-      {/* Header */}
-      <div className="mb-6">
-        <h1 className="text-xl font-bold text-gray-900">Practice Zone</h1>
-        <p className="text-sm text-gray-500 mt-0.5">
-          Choose a category to start practising. Use filters to narrow down questions.
-        </p>
+      {/* Header + solved counter */}
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <PageHeader title="Practice Zone" subtitle="Pick a category, then click any question to open it in a focused quiz view." />
+        </div>
       </div>
 
       {/* Category Grid — dynamic from API */}
@@ -231,7 +471,7 @@ function PracticeContent() {
           {/* Panel header */}
           <div className="flex items-center gap-3 px-5 py-4 border-b border-gray-100 bg-gray-50">
             <button
-              onClick={() => { setActiveQType(null); setExpandedId(null); setRevealedId(null); }}
+              onClick={() => { setActiveQType(null); setActiveQuiz(null); }}
               className="text-gray-400 hover:text-gray-600 transition-colors"
               aria-label="Close category"
             >
@@ -246,6 +486,7 @@ function PracticeContent() {
                 {meta
                   ? `${filteredQuestions.length} on page ${meta.page} of ${meta.totalPages} · ${meta.total.toLocaleString()} total`
                   : `${filteredQuestions.length} results`}
+                {completedSet.size > 0 && ` · ${solvedOnPage} solved on this page`}
               </div>
             </div>
           </div>
@@ -315,22 +556,31 @@ function PracticeContent() {
               ))}
             </div>
 
-            {/* MCQ-only toggle */}
+            {/* Interactive MCQ toggle — prominent on quiz categories */}
+            {isMcqCategory && (
+              <button
+                onClick={() => { setOnlyInteractive(prev => !prev); setPage(1); }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                  onlyInteractive ? "bg-emerald-600 text-white" : "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                }`}
+                title="Show only questions you can answer interactively (with options + explanation)"
+              >
+                <Circle className="w-3 h-3" /> Interactive MCQs only
+              </button>
+            )}
+
+            {/* Unsolved-only toggle */}
             <button
-              onClick={() => { setOnlyMcq(prev => !prev); setPage(1); setExpandedId(null); setRevealedId(null); setSelectedAnswers({}); }}
+              onClick={() => { setOnlyUnsolved(prev => !prev); setPage(1); }}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                onlyMcq ? "bg-violet-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                onlyUnsolved ? "bg-violet-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
               }`}
             >
-              MCQ only
+              Unsolved only
             </button>
           </div>
 
-          {/* Question rows.
-              These three branches used to be one: an empty list rendered "No
-              questions found" whether the fetch was still in flight, had failed,
-              or had genuinely returned nothing. Loading and error are now
-              distinct from empty. */}
+          {/* Question rows — click opens the quiz modal */}
           {errorQuestions ? (
             <ErrorState error={errorQuestions} title="Couldn't load questions" onRetry={() => retryQuestions()} />
           ) : loadingQuestions && filteredQuestions.length === 0 ? (
@@ -347,27 +597,34 @@ function PracticeContent() {
               <div className="flex justify-center mb-3 text-gray-300">
                 <SearchX className="w-12 h-12" />
               </div>
-              <div className="font-medium">No questions found</div>
+              <div className="font-medium">{onlyUnsolved ? "You've solved everything matching these filters!" : "No questions found"}</div>
               <div className="text-sm mt-1">Try adjusting your filters</div>
             </div>
           ) : (
             <div className="divide-y divide-gray-50">
-              {filteredQuestions.map((q, idx) => (
-                <div key={q.id}>
-                  {/* Question row — click to expand */}
-                  <div
-                    onClick={() => toggleExpand(q.id)}
-                    className="flex items-center gap-4 px-5 py-3.5 hover:bg-gray-50 transition-colors cursor-pointer"
+              {filteredQuestions.map((q, idx) => {
+                const solved = completedSet.has(String(q.id));
+                return (
+                  <button
+                    key={q.id}
+                    onClick={() => openQuiz(q)}
+                    className="w-full flex items-center gap-4 px-5 py-3.5 hover:bg-blue-50/40 transition-colors cursor-pointer text-left group"
                   >
                     <span className="text-xs text-gray-400 font-mono w-6 shrink-0">
-                      {(page - 1) * 100 + idx + 1}
+                      {(page - 1) * 20 + idx + 1}
                     </span>
 
+                    {solved ? (
+                      <CheckCircle2 className="w-4.5 h-4.5 text-emerald-500 shrink-0 fill-emerald-50" />
+                    ) : (
+                      <Circle className="w-4.5 h-4.5 text-gray-200 shrink-0 group-hover:text-blue-300 transition-colors" />
+                    )}
+
                     <div className="flex-1 min-w-0">
-                      <div className="font-medium text-sm text-gray-900 truncate">{q.title}</div>
+                      <div className={`font-medium text-sm truncate ${solved ? "text-gray-400" : "text-gray-900"}`}>{q.title}</div>
                       <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                        <span className="text-xs text-gray-500">{q.topic}</span>
-                        {q.companies?.slice(0, 2).map((co: any) => (
+                        {q.topic && <span className="text-xs text-gray-500">{q.topic}</span>}
+                        {q.companies?.slice(0, 2).map((co: string) => (
                           <span key={co} className="text-xs bg-gray-100 text-gray-600 rounded px-1.5 py-0.5 capitalize">
                             {co}
                           </span>
@@ -378,7 +635,7 @@ function PracticeContent() {
                           </span>
                         )}
                         {q.isMcq && (
-                          <span className="text-xs bg-blue-50 text-blue-600 rounded px-1.5 py-0.5">MCQ</span>
+                          <span className="text-xs bg-violet-50 text-violet-600 rounded px-1.5 py-0.5">MCQ</span>
                         )}
                       </div>
                     </div>
@@ -386,114 +643,9 @@ function PracticeContent() {
                     <span className={`text-xs font-semibold rounded-full px-2.5 py-1 shrink-0 ${diffBadge(q.diff)}`}>
                       {q.diff}
                     </span>
-
-                    <span className="text-xs font-bold text-amber-600 shrink-0">+{q.xp} XP</span>
-
-                    {q.leetcodeUrl ? (
-                      <a
-                        href={q.leetcodeUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="text-blue-600 hover:text-blue-700 shrink-0"
-                        aria-label={`Open ${q.title} on LeetCode`}
-                      >
-                        <ExternalLink className="w-4 h-4" />
-                      </a>
-                    ) : (
-                      <div className="w-4 shrink-0" />
-                    )}
-
-                    <ChevronDown className={`w-4 h-4 text-gray-400 shrink-0 transition-transform duration-200 ${expandedId === q.id ? "rotate-180" : ""}`} />
-                  </div>
-
-                  {/* Inline detail panel */}
-                  {expandedId === q.id && (
-                    <div className="px-16 pb-4 pt-3 bg-slate-50 border-t border-slate-100">
-                      {q.isMcq && q.options?.length > 0 ? (
-                        <div>
-                          <div className="space-y-1.5 mb-3">
-                            {q.options.map((opt: any, i: number) => {
-                              const picked = selectedAnswers[q.id];
-                              const isPicked = picked === opt.label;
-                              const isAnswered = Boolean(picked);
-                              const showCorrect = isAnswered && opt.isCorrect;
-                              const showWrong = isAnswered && isPicked && !opt.isCorrect;
-                              return (
-                                <button
-                                  key={i}
-                                  disabled={isAnswered}
-                                  onClick={(e) => { e.stopPropagation(); selectMcqOption(q.id, opt.label); }}
-                                  className={`w-full flex items-start gap-2.5 text-sm rounded-lg px-3 py-2 border transition-colors text-left ${
-                                    showCorrect
-                                      ? "bg-green-50 border-green-300 text-green-800 font-medium"
-                                      : showWrong
-                                      ? "bg-red-50 border-red-300 text-red-700"
-                                      : isAnswered
-                                      ? "bg-white border-gray-200 text-gray-400"
-                                      : "bg-white border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300 cursor-pointer"
-                                  }`}
-                                >
-                                  <span className="font-mono text-xs font-bold shrink-0 mt-0.5">{opt.label}.</span>
-                                  <span className="flex-1">{opt.text}</span>
-                                  {showCorrect && <Check className="w-4 h-4 text-green-600 shrink-0 mt-0.5" />}
-                                  {showWrong && <X className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />}
-                                </button>
-                              );
-                            })}
-                          </div>
-                          {selectedAnswers[q.id] && q.explanation && (
-                            <div className="mt-2 pt-2 border-t border-gray-100">
-                              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Explanation</p>
-                              <p className="text-xs text-gray-600 leading-relaxed whitespace-pre-line">{q.explanation}</p>
-                            </div>
-                          )}
-                          {!selectedAnswers[q.id] && (
-                            <p className="text-xs text-gray-400 italic">Click an option to check your answer</p>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="space-y-3 text-sm text-gray-700">
-                          {q.sampleAnswer && (
-                            <div>
-                              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Answer</p>
-                              <p className="font-semibold text-gray-800 leading-relaxed whitespace-pre-line">{q.sampleAnswer}</p>
-                            </div>
-                          )}
-                          {q.explanation && (
-                            <div className={q.sampleAnswer ? "pt-2 border-t border-gray-100" : ""}>
-                              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Explanation</p>
-                              <p className="text-xs text-gray-600 leading-relaxed whitespace-pre-line">{q.explanation}</p>
-                            </div>
-                          )}
-                          {q.keyPoints?.length > 0 && (
-                            <ul className="list-disc list-inside space-y-1 text-xs text-gray-600">
-                              {q.keyPoints.map((kp: string, i: number) => (
-                                <li key={i}>{kp}</li>
-                              ))}
-                            </ul>
-                          )}
-                          {q.hints?.length > 0 && (
-                            <div>
-                              <p className="text-xs font-semibold text-gray-500 mb-1">Hints:</p>
-                              <ul className="list-disc list-inside space-y-1 text-xs text-gray-500">
-                                {q.hints.map((h: string, i: number) => (
-                                  <li key={i}>{h}</li>
-                                ))}
-                              </ul>
-                            </div>
-                          )}
-                          {!q.sampleAnswer && !q.explanation && !q.keyPoints?.length && !q.hints?.length && (
-                            <p className="text-xs text-gray-400 italic">
-                              No detailed answer available for this question.
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           )}
 
@@ -507,11 +659,10 @@ function PracticeContent() {
                 <button
                   onClick={() => {
                     setPage(p => Math.max(1, p - 1));
-                    setExpandedId(null); setRevealedId(null); setSelectedAnswers({});
                     window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
                   disabled={page <= 1}
-                  className="flex items-center gap-1 px-3 py-1.5 text-sm font-semibold border border-gray-200 rounded-lg bg-white hover:bg-gray-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="flex items-center gap-1 px-3 py-1.5 text-sm font-semibold border border-gray-200 rounded-lg bg-white hover:bg-gray-50:bg-slate-800/60 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> Prev
                 </button>
@@ -521,11 +672,10 @@ function PracticeContent() {
                 <button
                   onClick={() => {
                     if (meta) setPage(p => Math.min(meta.totalPages, p + 1));
-                    setExpandedId(null); setRevealedId(null); setSelectedAnswers({});
                     window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
                   disabled={page >= meta.totalPages}
-                  className="flex items-center gap-1 px-3 py-1.5 text-sm font-semibold border border-gray-200 rounded-lg bg-white hover:bg-gray-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="flex items-center gap-1 px-3 py-1.5 text-sm font-semibold border border-gray-200 rounded-lg bg-white hover:bg-gray-50:bg-slate-800/60 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   Next <ArrowLeft className="w-3.5 h-3.5 rotate-180" />
                 </button>
@@ -543,16 +693,25 @@ function PracticeContent() {
           </div>
           <div className="font-medium text-gray-600">Select a category above to start practising</div>
           <div className="text-sm mt-1">
-            Each category shows questions filtered by type with difficulty &amp; company tags
+            MCQs open with an interactive quiz — coding questions link out and can be marked complete
           </div>
         </div>
+      )}
+
+      {/* Quiz modal popup */}
+      {activeQuiz && (
+        <QuizModal
+          question={activeQuiz}
+          alreadySolved={completedSet.has(activeQuiz.id)}
+          onClose={closeQuiz}
+        />
       )}
     </div>
   );
 }
 
 // Suspense wrapper required for useSearchParams in App Router
-export default function PracticePage() {
+function PracticePageInner() {
   return (
     <Suspense
       fallback={
@@ -568,5 +727,14 @@ export default function PracticePage() {
     >
       <PracticeContent />
     </Suspense>
+  );
+}
+
+// Admin feature-toggle gate (Feature Controls → student.practice)
+export default function PracticePageGate() {
+  return (
+    <FeatureGate feature="student.practice" title="Practice Zone">
+      <PracticePageInner />
+    </FeatureGate>
   );
 }

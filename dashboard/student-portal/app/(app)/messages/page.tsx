@@ -1,6 +1,9 @@
 "use client";
+import { FeatureGate } from "@/lib/features";
+import { usePageTitle } from "@/lib/use-page-title";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Send, Search, Circle, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 
 interface Message {
   id: string;
@@ -51,11 +54,13 @@ function groupByDate(messages: Message[]) {
 }
 
 // ── Sidebar: faculty list ─────────────────────────────
-function FacultyList({ faculty, selected, onSelect, loading }: {
+function FacultyList({ faculty, selected, onSelect, loading, error, onRetry }: {
   faculty: Faculty[];
   selected: string;
   onSelect: (id: string) => void;
   loading: boolean;
+  error?: boolean;
+  onRetry?: () => void;
 }) {
   const [search, setSearch] = useState("");
   const filtered = faculty.filter((f) => f.name.toLowerCase().includes(search.toLowerCase()));
@@ -84,7 +89,15 @@ function FacultyList({ faculty, selected, onSelect, loading }: {
             <Loader2 className="w-5 h-5 text-gray-300 animate-spin" />
           </div>
         )}
-        {!loading && filtered.length === 0 && (
+        {!loading && error && (
+          <div className="px-4 py-8 text-center">
+            <p className="text-xs text-red-600 font-medium mb-2">Couldn&apos;t load faculty.</p>
+            <button onClick={onRetry} className="text-xs font-semibold text-blue-600 hover:text-blue-700 underline">
+              Retry
+            </button>
+          </div>
+        )}
+        {!loading && !error && filtered.length === 0 && (
           <p className="text-xs text-gray-400 text-center py-8">No faculty found</p>
         )}
         {filtered.map((f) => (
@@ -92,7 +105,7 @@ function FacultyList({ faculty, selected, onSelect, loading }: {
             key={f.id}
             onClick={() => onSelect(f.id)}
             className={`w-full flex items-start gap-3 px-4 py-3 text-left border-b border-gray-100 ${
-              selected === f.id ? "bg-blue-50 border-l-2 border-l-blue-600" : "hover:bg-gray-50"
+              selected === f.id ? "bg-blue-50 border-l-2 border-l-blue-600" : "hover:bg-gray-50:bg-slate-800/60"
             }`}
           >
             {/* Avatar */}
@@ -137,15 +150,19 @@ function ChatWindow({ facultyId, faculty }: { facultyId: string; faculty: Facult
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const [loadError, setLoadError] = useState(false);
 
-  // Fetch messages for this conversation
-  useEffect(() => {
+  const loadMessages = useCallback(() => {
+    setLoadError(false);
     setLoading(true);
+    if (!facultyId) return;
     fetch(`/api/messages/${facultyId}`, { credentials: "include" })
-      .then((r) => r.json())
-      .then((data) => {
-        const msgs: any[] = data?.messages ?? data?.data?.messages ?? [];
+      .then((r) => {
+        if (!r.ok) throw new Error(`API ${r.status}`);
+        return r.json();
+      })
+      .then((json) => {
+        const msgs = json?.data?.messages ?? [];
         setMessages(msgs.map((m: any) => ({
           id: m.id ?? m._id,
           senderId: m.senderId,
@@ -154,8 +171,15 @@ function ChatWindow({ facultyId, faculty }: { facultyId: string; faculty: Facult
           seen: m.seen ?? true,
         })));
       })
-      .catch(() => {})
+      .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
+  }, [facultyId]);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  // Fetch messages for this conversation (reuses loadMessages for retry support)
+  useEffect(() => {
+    loadMessages();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [facultyId]);
 
   useEffect(() => {
@@ -191,9 +215,19 @@ function ChatWindow({ facultyId, faculty }: { facultyId: string; faculty: Facult
         setMessages((prev) =>
           prev.map((m) => (m.id === optimistic.id ? { ...optimistic, id: saved.id } : m))
         );
+      } else {
+        // FAILURE FIX: failed sends used to stay rendered as delivered.
+        // Mark them with a visible ✕ so the user knows to retry.
+        setMessages((prev) =>
+          prev.map((m) => (m.id === optimistic.id ? { ...m, id: `${optimistic.id}-failed` } : m))
+        );
+        toast.error("Message failed to send. Please try again.");
       }
     } catch {
-      // Keep optimistic message visible — will retry on refresh
+      setMessages((prev) =>
+        prev.map((m) => (m.id === optimistic.id ? { ...m, id: `${optimistic.id}-failed` } : m))
+      );
+      toast.error("Network error — message not sent.");
     } finally {
       setSending(false);
     }
@@ -215,7 +249,7 @@ function ChatWindow({ facultyId, faculty }: { facultyId: string; faculty: Facult
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-5 py-4 space-y-6 bg-gray-50/50">
+      <div className="flex-1 overflow-y-auto px-5 py-4 space-y-6 bg-gray-50">
         {loading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-5 h-5 text-gray-300 animate-spin" />
@@ -301,7 +335,7 @@ function ChatWindow({ facultyId, faculty }: { facultyId: string; faculty: Facult
 // ── Empty state ───────────────────────────────────────
 function EmptyState() {
   return (
-    <div className="flex-1 flex flex-col items-center justify-center bg-gray-50/50">
+    <div className="flex-1 flex flex-col items-center justify-center bg-gray-50">
       <div className="w-10 h-10 bg-blue-50 border border-blue-100 rounded flex items-center justify-center mb-3">
         <Send className="w-5 h-5 text-blue-300" />
       </div>
@@ -311,15 +345,23 @@ function EmptyState() {
   );
 }
 
-export default function MessagesPage() {
+function MessagesPageInner() {
+  usePageTitle("Messages");
   const [selectedFacultyId, setSelectedFacultyId] = useState<string>("");
   const [faculty, setFaculty] = useState<Faculty[]>([]);
   const [loadingFaculty, setLoadingFaculty] = useState(true);
+  const [facultyError, setFacultyError] = useState(false);
 
-  // Fetch faculty list on mount
-  useEffect(() => {
+  // ERROR FIX: a failed fetch previously rendered as "No faculty found" —
+  // indistinguishable from an empty directory and impossible to recover.
+  const loadFacultyList = useCallback(() => {
+    setFacultyError(false);
+    setLoadingFaculty(true);
     fetch("/api/messages/faculty", { credentials: "include" })
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error(`API ${r.status}`);
+        return r.json();
+      })
       .then((data) => {
         const raw: any[] = data?.faculty ?? data?.data?.faculty ?? [];
         setFaculty(
@@ -340,9 +382,13 @@ export default function MessagesPage() {
           }))
         );
       })
-      .catch(() => {})
+      .catch(() => setFacultyError(true))
       .finally(() => setLoadingFaculty(false));
   }, []);
+
+  useEffect(() => {
+    loadFacultyList();
+  }, [loadFacultyList]);
 
   const selectedFaculty = faculty.find((f) => f.id === selectedFacultyId);
 
@@ -355,6 +401,8 @@ export default function MessagesPage() {
           selected={selectedFacultyId}
           onSelect={setSelectedFacultyId}
           loading={loadingFaculty}
+          error={facultyError}
+          onRetry={loadFacultyList}
         />
       </div>
 
@@ -365,5 +413,14 @@ export default function MessagesPage() {
           : <EmptyState />}
       </div>
     </div>
+  );
+}
+
+// Admin feature-toggle gate (Feature Controls → student.messages)
+export default function MessagesPageGate() {
+  return (
+    <FeatureGate feature="student.messages" title="Faculty Messages">
+      <MessagesPageInner  />
+    </FeatureGate>
   );
 }

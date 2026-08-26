@@ -7,6 +7,7 @@ import {
   Bell, HelpCircle, Calendar, FileText, LogOut,
   Activity, MessageSquare, Dumbbell, Briefcase,
   Trophy, BookCopy, ClipboardList, Building2,
+  SlidersHorizontal,
 } from "lucide-react";
 
 const navGroups = [
@@ -53,6 +54,12 @@ const navGroups = [
     items: [
       { name: "Notifications", href: "/notifications", icon: Bell },
       { name: "Reports", href: "/reports", icon: FileText },
+    ],
+  },
+  {
+    label: "System",
+    items: [
+      { name: "Feature Controls", href: "/features", icon: SlidersHorizontal },
     ],
   },
 ];

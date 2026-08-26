@@ -1,4 +1,5 @@
 "use client";
+import { FeatureGate } from "@/lib/use-features";
 
 import { useState, useEffect } from "react";
 import {
@@ -46,7 +47,7 @@ function timeAgo(iso: string) {
   return `${Math.floor(mins / 1440)}d ago`;
 }
 
-export default function TrendsPage() {
+function TrendsPageInner() {
   const [data, setData] = useState<TrendsData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -209,5 +210,15 @@ export default function TrendsPage() {
         )}
       </div>
     </div>
+  );
+}
+
+
+// Admin feature-toggle gate (Feature Controls → faculty.trends)
+export default function TrendsPageGate() {
+  return (
+    <FeatureGate feature="faculty.trends" title="Industry Trends">
+      <TrendsPageInner />
+    </FeatureGate>
   );
 }

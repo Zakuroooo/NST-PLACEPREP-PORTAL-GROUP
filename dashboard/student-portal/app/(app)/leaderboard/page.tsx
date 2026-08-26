@@ -1,29 +1,45 @@
 "use client";
-import { useState } from "react";
+import { FeatureGate } from "@/lib/features";
+import { useState, useEffect } from "react";
 import { TrendingUp, Zap, Medal, ChevronDown, Search, Trophy } from "lucide-react";
 import Link from "next/link";
 import { useLeaderboard } from "@/lib/hooks";
 import ErrorState from "@/components/ErrorState";
+import { usePageTitle } from "@/lib/use-page-title";
 
 interface LeaderEntry {
-  rank: number;
+  rank: number | string;
+  studentId: string;
   name: string;
   initials: string;
   xp: number;
-  change: string;
+  /** Questions solved within the active window (monthly/weekly) — null on all-time */
+  windowScore: number | null;
+  batch?: string;
   time: string;
   isYou: boolean;
 }
 
-export default function LeaderboardPage() {
+function LeaderboardPageInner() {
+  usePageTitle("Leaderboard");
+  // Server-side search (debounced): with 10k students the API top-100 list is
+  // only a slice — client filtering alone made ~99% of students unfindable.
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(searchInput), 350);
+    return () => clearTimeout(t);
+  }, [searchInput]);
   const [period, setPeriod] = useState<"alltime" | "monthly">("alltime");
   const [showAll, setShowAll] = useState(false);
   const VISIBLE_LIMIT = 20;
 
   // BUG-E FIX: Use SWR hook instead of raw fetch + useEffect
-  const { data: rawData, isLoading, error, mutate } = useLeaderboard({ period });
+  const { data: rawData, isLoading, error, mutate } = useLeaderboard({ period, search });
 
+  function batchOf(u: LeaderEntry): string {
+    return u.batch || "";
+  }
   function getInitialsLocal(name: string) {
     return name.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
   }
@@ -31,10 +47,12 @@ export default function LeaderboardPage() {
   const leaders: LeaderEntry[] = Array.isArray(rawData)
     ? rawData.map((u: any, i: number) => ({
         rank:     u.rank    ?? u.leaderboardRank ?? i + 1,
+        studentId: u.studentId ?? `row-${i}`,
         name:     u.studentName ?? u.name    ?? u.fullName        ?? "Student",
         initials: u.initials ?? getInitialsLocal(u.studentName ?? u.name ?? u.fullName ?? "ST"),
         xp:       u.xp     ?? u.xpTotal         ?? 0,
-        change:   u.change  ?? "—",
+        windowScore: typeof u.windowScore === 'number' ? u.windowScore : null,
+        batch:    u.batch ?? '',
         time:     u.lastActivity
           ? new Date(u.lastActivity).toLocaleDateString("en-IN", { month: "short", day: "numeric" })
           : "—",
@@ -42,6 +60,7 @@ export default function LeaderboardPage() {
       }))
     : [];
 
+  // Instant client-side refinement on top of the debounced server search
   const filtered = leaders.filter((u) =>
     u.name.toLowerCase().includes(search.toLowerCase())
   );
@@ -62,7 +81,7 @@ export default function LeaderboardPage() {
       {/* Hero Banner */}
       <div className="rounded-2xl overflow-hidden mb-6" style={{ background: "linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 50%, #2563eb 100%)" }}>
         <div className="p-8 text-center">
-          <div className="inline-block border border-white/30 text-white text-xs font-semibold px-4 py-1.5 rounded-full mb-4 bg-white/10">
+          <div className="inline-block border border-white/30 text-white text-xs font-semibold px-4 py-1.5 rounded-full mb-4 bg-white">
             LIVE RANKINGS
           </div>
           <h1 className="text-3xl font-bold text-white mb-2">PlacePrep Leaderboard</h1>
@@ -84,19 +103,21 @@ export default function LeaderboardPage() {
             </div>
             <div className="flex-1 sm:hidden flex flex-col items-end">
               <div className="text-2xl font-bold text-indigo-700 leading-none">#{me.rank}</div>
-              <div className="text-[10px] text-gray-500 mt-1">{me.change}</div>
+              <div className="text-[10px] text-gray-500 mt-1">{period === "monthly" ? `${me.windowScore ?? 0} solved this month` : "All-time XP rank"}</div>
             </div>
           </div>
           <div className="flex-1 min-w-0">
             <div className="font-semibold text-gray-900 text-sm">{me.name} <span className="text-indigo-600 font-bold text-xs ml-1">(You)</span></div>
             <div className="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
               <Zap className="w-3.5 h-3.5 fill-indigo-500 text-indigo-500" />
-              {me.xp.toLocaleString()} XP &nbsp;·&nbsp; {me.time}
+              {period === "monthly"
+                ? `${me.windowScore ?? 0} solved this month`
+                : `${me.xp.toLocaleString()} XP`} &nbsp;·&nbsp; {me.time}
             </div>
           </div>
           <div className="hidden sm:block text-right shrink-0">
             <div className="text-2xl font-bold text-indigo-700 leading-none">#{me.rank}</div>
-            <div className="text-xs text-gray-500 mt-1">{me.change}</div>
+            <div className="text-xs text-gray-500 mt-1">{period === "monthly" ? `${me.windowScore ?? 0} solved this month` : "All-time XP rank"}</div>
           </div>
           <Link href="/practice" className="w-full sm:w-auto bg-indigo-600 text-white text-center text-sm font-semibold px-4 py-2 rounded-lg hover:bg-indigo-700 transition-colors shrink-0">
             Improve Rank
@@ -109,17 +130,17 @@ export default function LeaderboardPage() {
         <div className="flex gap-2">
           <button
             onClick={() => setPeriod("alltime")}
-            className={`text-xs sm:text-sm font-medium px-3 sm:px-4 py-2 rounded-lg transition-colors ${period === "alltime" ? "bg-gray-900 text-white" : "border border-gray-300 text-gray-700 hover:bg-gray-50"}`}
+            className={`text-xs sm:text-sm font-medium px-3 sm:px-4 py-2 rounded-lg transition-colors ${period === "alltime" ? "bg-gray-900 text-white" : "border border-gray-300 text-gray-700 hover:bg-gray-50:bg-slate-800/60"}`}
           >All Time</button>
           <button
             onClick={() => setPeriod("monthly")}
-            className={`text-xs sm:text-sm font-medium px-3 sm:px-4 py-2 rounded-lg transition-colors ${period === "monthly" ? "bg-gray-900 text-white" : "border border-gray-300 text-gray-700 hover:bg-gray-50"}`}
+            className={`text-xs sm:text-sm font-medium px-3 sm:px-4 py-2 rounded-lg transition-colors ${period === "monthly" ? "bg-gray-900 text-white" : "border border-gray-300 text-gray-700 hover:bg-gray-50:bg-slate-800/60"}`}
           >Monthly</button>
         </div>
         <div className="relative w-full sm:w-auto">
           <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search a student..."
             className="pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white w-full sm:w-56"
           />
@@ -159,7 +180,7 @@ export default function LeaderboardPage() {
                 const order = pos === 0 ? 1 : pos === 1 ? 0 : 2;
                 const c = podiumColors[order];
                 return (
-                  <div key={u.rank} className={`text-center flex flex-col items-center ${order === 0 ? "mb-4" : "pb-4"}`}>
+                  <div key={u.studentId} className={`text-center flex flex-col items-center ${order === 0 ? "mb-4" : "pb-4"}`}>
                     <Medal className={`w-5 h-5 sm:w-7 sm:h-7 ${c.medal} mb-2`} />
                     <div className={`${order === 0 ? "w-16 h-16 sm:w-20 sm:h-20 text-xl sm:text-2xl" : "w-12 h-12 sm:w-16 sm:h-16 text-lg sm:text-xl"} rounded-full ${c.bg} flex items-center justify-center text-white font-bold border-4 ${c.border}`}>
                       {u.initials}
@@ -194,18 +215,22 @@ export default function LeaderboardPage() {
           {/* Full Table */}
           <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
             <div className="min-w-[700px]">
-              <div className="grid grid-cols-[80px_100px_1fr_150px_150px] gap-4 px-5 py-3 bg-gray-50 border-b border-gray-200">
-                {["RANK", "CHANGE", "NAME", "XP", "LAST ACTIVE"].map((h) => (
+              <div className="grid grid-cols-[80px_110px_1fr_150px_120px] gap-4 px-5 py-3 bg-gray-50 border-b border-gray-200">
+                {["RANK", period === "monthly" ? "SOLVED (30D)" : "BATCH", "NAME", "XP", "LAST ACTIVE"].map((h) => (
                   <div key={h} className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{h}</div>
                 ))}
               </div>
               {visibleRest.map((u) => (
                 <div
-                  key={u.rank}
-                  className={`grid grid-cols-[80px_100px_1fr_150px_150px] gap-4 px-5 py-4 border-b border-gray-100 last:border-0 ${u.isYou ? "bg-indigo-50/50 border-indigo-100" : "hover:bg-gray-50"} transition-colors`}
+                  key={u.studentId}
+                  className={`grid grid-cols-[80px_110px_1fr_150px_120px] gap-4 px-5 py-4 border-b border-gray-100 last:border-0 ${u.isYou ? "bg-indigo-50/50 border-indigo-100" : "hover:bg-gray-50:bg-slate-800/60"} transition-colors`}
                 >
                   <div className="font-bold text-gray-900">#{u.rank}</div>
-                  <div className={`text-sm font-medium ${u.change.startsWith("↑") ? "text-green-600" : u.change.startsWith("↓") ? "text-red-500" : "text-gray-400"}`}>{u.change}</div>
+                  <div className="text-sm font-medium text-gray-700 truncate">
+                    {period === "monthly"
+                      ? `${u.windowScore ?? 0} solved`
+                      : (batchOf(u) || "—")}
+                  </div>
                   <div className="flex items-center gap-2">
                     <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold ${u.isYou ? "bg-blue-600" : "bg-gray-400"}`}>
                       {u.initials}
@@ -223,7 +248,7 @@ export default function LeaderboardPage() {
               <div className="flex justify-center py-4 border-t border-gray-100">
                 <button
                   onClick={() => setShowAll(!showAll)}
-                  className="border border-gray-200 text-gray-700 text-sm font-medium px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-gray-50"
+                  className="border border-gray-200 text-gray-700 text-sm font-medium px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-gray-50:bg-slate-800/60"
                 >
                   {showAll ? "Show Less" : "View All"} <ChevronDown className={`w-4 h-4 transition-transform ${showAll ? "rotate-180" : ""}`} />
                 </button>
@@ -233,5 +258,14 @@ export default function LeaderboardPage() {
         </div>
       )}
     </div>
+  );
+}
+
+// Admin feature-toggle gate (Feature Controls → student.leaderboard)
+export default function LeaderboardPageGate() {
+  return (
+    <FeatureGate feature="student.leaderboard" title="Leaderboard">
+      <LeaderboardPageInner  />
+    </FeatureGate>
   );
 }

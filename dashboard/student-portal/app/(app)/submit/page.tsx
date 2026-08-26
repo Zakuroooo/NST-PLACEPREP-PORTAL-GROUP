@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 "use client";
+import { FeatureGate } from "@/lib/features";
+import { CompanyLogo } from "@/components/ui";
 import { useState, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -10,6 +12,7 @@ import { Zap, Plus, X, CheckCircle, Clock, XCircle, Check,
 import { mutate as globalMutate } from 'swr'; // BUG-FIX E1: live XP badge + SWR cache sync
 import { useNavbar } from "@/lib/navbar-context";
 import { useCompanies } from "@/lib/hooks";
+import { usePageTitle } from "@/lib/use-page-title";
 
 // BUG-EX3 FIX: Google Favicon API for logos — no broken hardcoded CDN URLs
 function getCompanyLogoUrl(companyName: string): string {
@@ -37,7 +40,7 @@ interface InterviewRound {
 }
 
 interface Experience {
-  id: number;
+  id: string;
   company: string;
   logoUrl: string;
   role: string;
@@ -50,6 +53,7 @@ interface Experience {
   author: string;
   authorRole: string;
   postedAgo: string;
+  createdAt?: string;
   upvotes: number;
   hasUpvoted: boolean;
   hasBookmarked: boolean;
@@ -74,7 +78,7 @@ function SubmitContent() {
   const searchParams = useSearchParams();
   const [experiences, setExperiences] = useState<Experience[]>([]);
   const [loadingExp, setLoadingExp] = useState(true);
-  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   // BUG-EX5 FIX: Dynamic popular companies from DB
   const [popularCompanies, setPopularCompanies] = useState(FALLBACK_POPULAR_COMPANIES);
@@ -116,7 +120,7 @@ function SubmitContent() {
         const raw = json?.data?.experiences ?? json?.experiences ?? json?.data ?? [];
         if (Array.isArray(raw) && raw.length > 0) {
           const mapped = raw.map((e: any) => ({
-            id:           e._id ?? e.id ?? Date.now(),
+            id:           String(e._id ?? e.id ?? crypto.randomUUID()),
             company:      e.companyName ?? e.company ?? '',
             logoUrl:      getCompanyLogoUrl(e.companyName ?? e.company ?? ''),
             role:         e.role ?? '',
@@ -129,6 +133,7 @@ function SubmitContent() {
             author:       e.authorName ?? e.author ?? 'Student',
             authorRole:   e.authorRole ?? 'NST Student',
             postedAgo:    e.createdAt ? new Date(e.createdAt).toLocaleDateString() : 'Recently',
+            createdAt:    e.createdAt ?? undefined,
             upvotes:      e.upvoteCount ?? e.upvotes ?? 0,  // DB field is upvoteCount, not upvotes
             hasUpvoted:   e.isUpvoted ?? e.hasUpvoted ?? false,  // DB field is isUpvoted
             hasBookmarked: e.hasBookmarked ?? false,
@@ -163,8 +168,10 @@ function SubmitContent() {
   useEffect(() => {
     const expand = searchParams?.get("expand");
     if (expand) {
-      const id = parseInt(expand, 10);
-      if (!isNaN(id)) {
+      // DEEP-LINK FIX: ids are Mongo ObjectId strings — parseInt mangled them so
+      // dashboard → "expand this report" never matched anything.
+      const id = decodeURIComponent(expand);
+      if (id) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
         setTimeout(() => {
           setExpandedId(id);
@@ -243,7 +250,7 @@ function SubmitContent() {
 
   // BUG-EX4 FIX: Upvote now persists via API (/api/experiences/:id/upvote)
   // Previously only updated local state — reset on every page reload
-  const handleUpvote = async (id: number) => {
+  const handleUpvote = async (id: string) => {
     // Optimistic update
     setExperiences((prev) =>
       prev.map((exp) => {
@@ -346,7 +353,7 @@ function SubmitContent() {
       return;
     }
 
-    const optimisticId = Date.now();
+    const optimisticId = `local-${Date.now()}`;
     const newExp: Experience = {
       id: optimisticId,
       company: formCompany,
@@ -361,6 +368,7 @@ function SubmitContent() {
       author: "You (Student)",
       authorRole: "NST Student",
       postedAgo: "Just now",
+      createdAt: new Date().toISOString(),
       upvotes: 0,
       hasUpvoted: false,
       hasBookmarked: false,
@@ -427,9 +435,10 @@ function SubmitContent() {
       if (b.id === expandedId) return 1;
       if (sortBy === "Most Upvoted") {
         return b.upvotes - a.upvotes;
-      } else {
-        return b.id - a.id;
       }
+      // FIX: ids are strings ("b.id - a.id" was always NaN). Sort newest-first
+      // using the raw createdAt captured during mapping.
+      return (new Date(b.createdAt ?? 0).getTime() || 0) - (new Date(a.createdAt ?? 0).getTime() || 0);
     });
 
   return (
@@ -486,7 +495,7 @@ function SubmitContent() {
                 }`}
               >
                 <div className="w-12 h-12 bg-white border border-gray-200 rounded-lg flex items-center justify-center p-2 mb-3 shadow-sm">
-                  <img alt={c.name} className="w-full h-full object-contain animate-fadeIn" src={c.logo} />
+                  <CompanyLogo name={c.name} size={40} />
                 </div>
                 <p className="font-bold text-gray-900 text-sm">{c.name}</p>
                 <span className="text-[9px] uppercase tracking-wider text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full mt-2 font-bold shrink-0">
@@ -498,7 +507,7 @@ function SubmitContent() {
                 <Link
                   href={`/companies/${c.slug}`}
                   onClick={(e) => e.stopPropagation()}
-                  className="mt-3 text-[10px] font-semibold text-blue-600 bg-white border border-gray-200 px-3 py-1.5 rounded-full hover:bg-gray-50 hover:border-gray-300 transition-all inline-flex items-center shadow-sm"
+                  className="mt-3 text-[10px] font-semibold text-blue-600 bg-white border border-gray-200 px-3 py-1.5 rounded-full hover:bg-gray-50:bg-slate-800/60 hover:border-gray-300 transition-all inline-flex items-center shadow-sm"
                 >
                   View Intel →
                 </Link>
@@ -569,7 +578,25 @@ function SubmitContent() {
             </div>
           </div>
 
-          {filteredExperiences.length === 0 ? (
+          {/* LOADING FIX: loadingExp was tracked but never rendered — the feed
+              flashed "No experiences match your filters" on every visit. */}
+          {loadingExp ? (
+            <div className="space-y-4">
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm animate-pulse">
+                  <div className="flex items-center gap-3 mb-3">
+                    <div className="w-8 h-8 bg-gray-100 rounded-lg" />
+                    <div className="space-y-1.5 flex-1">
+                      <div className="h-3 w-1/4 bg-gray-100 rounded" />
+                      <div className="h-2.5 w-1/3 bg-gray-50 rounded" />
+                    </div>
+                  </div>
+                  <div className="h-3 w-full bg-gray-50 rounded" />
+                  <div className="h-3 w-5/6 bg-gray-50 rounded mt-2" />
+                </div>
+              ))}
+            </div>
+          ) : filteredExperiences.length === 0 ? (
             <div className="bg-white border border-gray-200 rounded-xl p-12 text-center shadow-sm">
               <p className="text-gray-500 font-medium mb-2">No experiences match your filters.</p>
               <button
@@ -577,7 +604,7 @@ function SubmitContent() {
                   setFilterCompany("All");
                   setFilterDifficulty("All");
                 }}
-                className="mt-3 px-4 py-2 bg-white text-blue-600 border border-gray-200 rounded-full hover:bg-gray-50 font-semibold text-sm transition-all shadow-sm"
+                className="mt-3 px-4 py-2 bg-white text-blue-600 border border-gray-200 rounded-full hover:bg-gray-50:bg-slate-800/60 font-semibold text-sm transition-all shadow-sm"
               >
                 Reset Filters
               </button>
@@ -592,7 +619,7 @@ function SubmitContent() {
                   <div className="flex flex-col sm:flex-row sm:justify-between items-start gap-4">
                     <div className="flex gap-4">
                       <div className="w-12 h-12 border border-gray-200 rounded-lg flex items-center justify-center p-2 shadow-sm bg-white shrink-0">
-                        <img alt={exp.company} className="w-full h-full object-contain" src={exp.logoUrl} />
+                        <CompanyLogo name={exp.company} size={32} />
                       </div>
                       <div>
                         <h4 className="font-bold text-gray-900 text-base flex flex-wrap items-center gap-1.5">
@@ -621,7 +648,7 @@ function SubmitContent() {
                         className={`flex items-center gap-1 px-3 py-1.5 rounded-full border text-xs font-semibold transition-all ${
                           exp.hasUpvoted
                             ? "bg-blue-50 text-blue-600 border-blue-200"
-                            : "border-gray-200 text-gray-700 hover:bg-gray-50"
+                            : "border-gray-200 text-gray-700 hover:bg-gray-50:bg-slate-800/60"
                         }`}
                       >
                         <ThumbsUp className={`w-3.5 h-3.5 ${exp.hasUpvoted ? "fill-blue-600 animate-pulse" : ""}`} />
@@ -695,7 +722,7 @@ function SubmitContent() {
                     <div className="flex items-center gap-3">
                       <button
                         onClick={() => setExpandedId(expandedId === exp.id ? null : exp.id)}
-                        className="px-4 py-2 bg-white text-blue-600 border border-gray-200 rounded-full hover:bg-gray-50 hover:border-gray-300 font-semibold inline-flex items-center gap-1.5 transition-all text-xs shadow-sm"
+                        className="px-4 py-2 bg-white text-blue-600 border border-gray-200 rounded-full hover:bg-gray-50:bg-slate-800/60 hover:border-gray-300 font-semibold inline-flex items-center gap-1.5 transition-all text-xs shadow-sm"
                       >
                         {expandedId === exp.id ? "Hide Details" : "View Details"}
                         {expandedId === exp.id ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -728,7 +755,7 @@ function SubmitContent() {
               </div>
               <button
                 onClick={closeModal}
-                className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 transition-colors ml-4 shrink-0"
+                className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100:bg-slate-800 text-gray-400 hover:text-gray-700 transition-colors ml-4 shrink-0"
                 aria-label="Close modal"
               >
                 <X className="w-5 h-5" />
@@ -750,7 +777,7 @@ function SubmitContent() {
                   <div className="flex justify-center gap-3 mt-8">
                     <button
                       onClick={closeModal}
-                      className="border border-gray-300 text-gray-700 text-sm px-5 py-2.5 rounded-lg hover:bg-gray-50 transition-colors font-medium"
+                      className="border border-gray-300 text-gray-700 text-sm px-5 py-2.5 rounded-lg hover:bg-gray-50:bg-slate-800/60 transition-colors font-medium"
                     >
                       Back to Feed
                     </button>
@@ -841,7 +868,7 @@ function SubmitContent() {
                               type="button"
                               key={key}
                               onClick={() => setFormOutcome(key)}
-                              className={`flex-1 text-xs font-medium py-2.5 rounded-lg border transition-all flex items-center justify-center gap-1.5 ${ formOutcome === key ? activeClass : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}
+                              className={`flex-1 text-xs font-medium py-2.5 rounded-lg border transition-all flex items-center justify-center gap-1.5 ${ formOutcome === key ? activeClass : "border-gray-200 text-gray-700 hover:bg-gray-50:bg-slate-800/60"}`}
                             >
                               <Icon className="w-3.5 h-3.5" />{label}
                             </button>
@@ -923,7 +950,7 @@ function SubmitContent() {
                         <span className="text-sm font-semibold text-gray-700">Round-wise Experience</span>
                       </div>
                       {Array.from({ length: typeof formRoundsCount === 'number' ? formRoundsCount : 0 }, (_, i) => (
-                        <div key={i} className="border border-gray-200 rounded-xl p-4 space-y-3 bg-gray-50/50">
+                        <div key={i} className="border border-gray-200 rounded-xl p-4 space-y-3 bg-gray-50">
                           <div className="flex items-center justify-between">
                             <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded">Round {i + 1}</span>
                             <div className="flex items-center gap-2">
@@ -1029,7 +1056,8 @@ function SubmitContent() {
   );
 }
 
-export default function SubmitPage() {
+function SubmitPageInner() {
+  usePageTitle("Interview Experiences");
   return (
     <Suspense fallback={
       <div className="space-y-4 max-w-[1200px] mx-auto py-12">
@@ -1041,5 +1069,14 @@ export default function SubmitPage() {
     }>
       <SubmitContent />
     </Suspense>
+  );
+}
+
+// Admin feature-toggle gate (Feature Controls → student.experience)
+export default function SubmitPageGate() {
+  return (
+    <FeatureGate feature="student.experience" title="Interview Experiences">
+      <SubmitPageInner  />
+    </FeatureGate>
   );
 }

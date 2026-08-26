@@ -20,19 +20,43 @@ export default function Step4() {
   const handleLaunch = async () => {
     setSubmitting(true);
     try {
-      // Read data collected across steps from sessionStorage
-      const targetDomains = JSON.parse(sessionStorage.getItem("onboarding_domains") || '["SDE / Software Engineering"]');
-      const targetCategories = JSON.parse(sessionStorage.getItem("onboarding_categories") || '["product"]');
-      const targetCompanySlugs = JSON.parse(sessionStorage.getItem("onboarding_companies") || '["google", "amazon"]');
-      const topicSelfRatings = JSON.parse(sessionStorage.getItem("onboarding_ratings") || "{}");
+      // Read data collected across steps from sessionStorage.
+      // GUARD FIX: deep-linking to /step4 (or expired storage) used to submit a
+      // FABRICATED profile (SDE domain, product category, Google+Amazon). Any
+      // missing step now sends the user back to that step instead.
+      const rawDomains = sessionStorage.getItem("onboarding_domains");
+      const rawCategories = sessionStorage.getItem("onboarding_categories");
+      const rawCompanies = sessionStorage.getItem("onboarding_companies");
+      const rawRatings = sessionStorage.getItem("onboarding_ratings");
+
+      if (!rawDomains || !rawCategories || !rawCompanies || !rawRatings) {
+        toast.error("Your onboarding progress is incomplete. Let's start from the beginning.");
+        router.replace("/onboarding/step1");
+        return;
+      }
+
+      const targetDomains = JSON.parse(rawDomains);
+      const targetCategories = JSON.parse(rawCategories);
+      const targetCompanySlugs = JSON.parse(rawCompanies);
+      const topicSelfRatings = JSON.parse(rawRatings);
       const prepWeeksCommitted = parseInt(sessionStorage.getItem("onboarding_weeks") || "12", 10);
       const targetRole = sessionStorage.getItem("onboarding_target_role") || "SDE-1";
 
-      const result = await submitOnboarding({ // BUG-FIX F2
+      if (
+        !Array.isArray(targetDomains) || targetDomains.length === 0 ||
+        !Array.isArray(targetCategories) || targetCategories.length === 0 ||
+        !Array.isArray(targetCompanySlugs) || targetCompanySlugs.length === 0
+      ) {
+        toast.error("Some steps were skipped. Please complete them first.");
+        router.replace("/onboarding/step2");
+        return;
+      }
+
+      const result = await submitOnboarding({
         targetDomains,
         targetCategories,
         topicSelfRatings,
-        targetCompanySlugs: targetCompanySlugs.length ? targetCompanySlugs : ["google"], // Fallback if empty
+        targetCompanySlugs,
         prepWeeksCommitted,
         targetRole,
       });
@@ -44,19 +68,21 @@ export default function Step4() {
       sessionStorage.removeItem("onboarding_ratings");
       sessionStorage.removeItem("onboarding_weeks");
       sessionStorage.removeItem("onboarding_target_role");
-      
+
       // Force cache invalidation so the new profile loads
       const { mutate } = await import('swr');
       await mutate('/api/user/me');
 
       sessionStorage.setItem("has_onboarded", "true");
       toast.success(`Roadmap created! +${(result as any)?.xpAwarded ?? 100} XP earned. Welcome to PlacePrep.`); // BUG-FIX F2
+      router.push("/dashboard");
     } catch (err: any) {
-      // Non-blocking — still proceed to dashboard so user isn't stuck
-      toast.error(err?.message ?? "Could not save profile. You can update it later.");
+      // FAILURE FIX: the old code routed to /dashboard even when NOTHING was
+      // saved — leaving users with no roadmap and no way to know. Stay here so
+      // they can retry.
+      toast.error(err?.message ?? "Could not save your roadmap. Please try again.");
     } finally {
       setSubmitting(false);
-      router.push("/dashboard");
     }
   };
 

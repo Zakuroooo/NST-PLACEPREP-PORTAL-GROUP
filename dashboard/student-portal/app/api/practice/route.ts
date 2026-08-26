@@ -7,6 +7,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from 'placeprep-backend/src/config/db';
+import { featureFlagService } from 'placeprep-backend/src/services/featureFlag.service';
 import { requireStudent } from 'placeprep-backend/src/utils/authMiddleware';
 import { questionRepository } from 'placeprep-backend/src/repositories/question.repository';
 import { successResponse } from 'placeprep-backend/src/utils/apiResponse';
@@ -15,14 +16,19 @@ import { rateLimit } from '@/lib/rateLimit';
 
 /** Normalize raw DB question → shape the frontend expects */
 function normalizeQuestion(q: any) {
+  // XP CONSISTENCY FIX: the DB's xpValue is stale/wrong for many records, so
+  // Practice used to award "+10 XP" for a Hard question that the Roadmap and
+  // Dashboard showed as "+50". Every surface now derives XP from difficulty —
+  // the exact formula studentService.completeQuestion uses to grant it.
+  const derivedXp = q.difficulty === 'Hard' ? 50 : q.difficulty === 'Medium' ? 25 : 10;
   return {
     _id:              q._id,
     id:               q._id,
     title:            q.problemSummary,
     diff:             q.difficulty,
     difficulty:       q.difficulty,
-    xp:               q.xpValue ?? 10,
-    xpValue:          q.xpValue ?? 10,
+    xp:               derivedXp,
+    xpValue:          derivedXp,
     hot:              q.isHot ?? false,
     isHot:            q.isHot ?? false,
     topic:            Array.isArray(q.topics) ? q.topics[0] : (q.topics ?? ''),
@@ -54,6 +60,7 @@ function normalizeQuestion(q: any) {
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
+    await featureFlagService.assertEnabled('student.practice');
     const user = await requireStudent(request);
 
     // BUG-S1 FIX: Rate limit — 30 requests per 60s per user

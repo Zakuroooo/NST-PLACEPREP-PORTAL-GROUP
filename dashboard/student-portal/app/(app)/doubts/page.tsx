@@ -1,4 +1,5 @@
 "use client";
+import { FeatureGate } from "@/lib/features";
 import { useState, useEffect } from "react";
 import {
   MessageCircle, Plus, ChevronDown, ChevronUp,
@@ -7,6 +8,7 @@ import {
 import { toast } from "sonner";
 import { useProfile } from "@/lib/hooks";
 import ErrorState from "@/components/ErrorState";
+import { usePageTitle } from "@/lib/use-page-title";
 
 type DoubtStatus = "pending" | "answered" | "resolved";
 /**
@@ -129,7 +131,7 @@ function DoubtCard({ doubt, onResolve, onReply }: {
       {/* Header row */}
       <button
         onClick={() => setOpen((o) => !o)}
-        className="w-full flex items-start gap-3 px-4 py-3 text-left hover:bg-gray-50"
+        className="w-full flex items-start gap-3 px-4 py-3 text-left hover:bg-gray-50:bg-slate-800/60"
       >
         <div className="flex-1 min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -327,7 +329,8 @@ function NewDoubtDrawer({ onClose, onSubmit }: {
   );
 }
 
-export default function DoubtsPage() {
+function DoubtsPageInner() {
+  usePageTitle("Ask a Doubt");
   const [doubts, setDoubts] = useState<Doubt[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   // Failures here used to be swallowed into an empty list, so a network error
@@ -496,7 +499,7 @@ export default function DoubtsPage() {
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold capitalize border-r border-gray-200 last:border-r-0 ${
                 filter === f
                   ? "bg-blue-600 text-white"
-                  : "text-gray-500 hover:bg-gray-50"
+                  : "text-gray-500 hover:bg-gray-50:bg-slate-800/60"
               }`}
             >
               {f}
@@ -610,3 +613,12 @@ export default function DoubtsPage() {
 }
 
 
+
+// Admin feature-toggle gate (Feature Controls → student.doubts)
+export default function DoubtsPageGate() {
+  return (
+    <FeatureGate feature="student.doubts" title="Ask a Doubt">
+      <DoubtsPageInner  />
+    </FeatureGate>
+  );
+}

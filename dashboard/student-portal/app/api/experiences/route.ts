@@ -11,6 +11,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from 'placeprep-backend/src/config/db';
+import { checkRateLimit, RATE_LIMITS } from 'placeprep-backend/src/utils/rateLimiter';
+import { featureFlagService } from 'placeprep-backend/src/services/featureFlag.service';
 import { requireStudent } from 'placeprep-backend/src/utils/authMiddleware';
 import { experienceRepository } from 'placeprep-backend/src/repositories/experience.repository';
 import { companyRepository } from 'placeprep-backend/src/repositories/company.repository';
@@ -18,12 +20,23 @@ import { studentRepository } from 'placeprep-backend/src/repositories/student.re
 import { submitExperienceSchema } from 'placeprep-backend/src/validators/experience.validator';
 import { successResponse } from 'placeprep-backend/src/utils/apiResponse';
 import { handleApiError, ApiError } from 'placeprep-backend/src/utils/apiError';
-import mongoose from 'mongoose';
+import { isValidObjectId, toObjectId } from 'placeprep-backend/src/utils/objectid';
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
+
+    await featureFlagService.assertEnabled('student.experience');
     const user = await requireStudent(request);
+
+    // Write throttle — protects against spam/XP-farming
+    const rl = checkRateLimit(`write:${user.userId}`, RATE_LIMITS.WRITE);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests. Slow down.' } },
+        { status: 429 }
+      );
+    }
 
     const { searchParams } = new URL(request.url);
     const companySlug = searchParams.get('company') || undefined;
@@ -76,7 +89,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const profile = await studentRepository.findByUserId(user.userId);
 
     const experience = await experienceRepository.create({
-      studentId: new mongoose.Types.ObjectId(user.userId),
+      studentId: toObjectId(user.userId),
       studentName: profile?.fullName || user.email,
       companyId: company._id,
       companySlug: company.slug,

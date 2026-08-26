@@ -15,21 +15,28 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useFeatures } from "@/lib/use-features";
 
+/**
+ * Faculty nav items — each can be toggled from Admin → Feature Controls
+ * via its `feature` key.
+ */
 const navigation = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard },
-  { name: "Session Requests", href: "/requests", icon: CalendarDays },
-  { name: "Doubts & Questions", href: "/doubts", icon: MessageCircle },
-  { name: "Student Matrix", href: "/students", icon: LayoutList },
-  { name: "Leaderboard", href: "/leaderboard", icon: Trophy },
-  { name: "Company Rankings", href: "/rankings", icon: Building2 },
-  { name: "Curriculum Gap", href: "/curriculum", icon: BookOpen },
-  { name: "Industry Trends", href: "/trends", icon: TrendingUp },
-  { name: "Export Reports", href: "/reports", icon: Send },
+  { name: "Session Requests", href: "/requests", icon: CalendarDays, feature: "faculty.sessions" },
+  { name: "Doubts & Questions", href: "/doubts", icon: MessageCircle, feature: "faculty.doubts" },
+  { name: "Student Matrix", href: "/students", icon: LayoutList, feature: "faculty.students" },
+  { name: "Leaderboard", href: "/leaderboard", icon: Trophy, feature: "faculty.leaderboard" },
+  { name: "Company Rankings", href: "/rankings", icon: Building2, feature: "faculty.rankings" },
+  { name: "Curriculum Gap", href: "/curriculum", icon: BookOpen, feature: "faculty.curriculum" },
+  { name: "Industry Trends", href: "/trends", icon: TrendingUp, feature: "faculty.trends" },
+  { name: "Export Reports", href: "/reports", icon: Send, feature: "faculty.reports" },
 ];
 
 export function SidebarContent() {
   const pathname = usePathname();
+  const { isEnabled, isLoading } = useFeatures();
+  const visible = navigation.filter((item) => !item.feature || isLoading || isEnabled(item.feature));
 
   return (
     <div className="flex h-full w-full flex-col bg-white pt-4">
@@ -46,7 +53,7 @@ export function SidebarContent() {
 
       {/* Navigation */}
       <nav className="flex-1 space-y-0.5 px-3">
-        {navigation.map((item) => {
+        {visible.map((item) => {
           const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
           return (
             <Link

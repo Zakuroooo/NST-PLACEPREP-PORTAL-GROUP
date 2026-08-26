@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from 'placeprep-backend/src/config/db';
+import { checkRateLimit, RATE_LIMITS } from 'placeprep-backend/src/utils/rateLimiter';
 import { requireAuth } from 'placeprep-backend/src/utils/authMiddleware';
 import { successResponse } from 'placeprep-backend/src/utils/apiResponse';
 import { handleApiError, ApiError } from 'placeprep-backend/src/utils/apiError';
@@ -15,7 +16,17 @@ export async function PATCH(
 ) {
   try {
     const auth = await requireAuth(req);
+
+    // Write throttle — protects against spam/XP-farming
+    const rl = checkRateLimit(`write:${auth.userId}`, RATE_LIMITS.WRITE);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests. Slow down.' } },
+        { status: 429 }
+      );
+    }
     await connectDB();
+
     const resolvedParams = await params;
 
     const thread = await DoubtThread.findOneAndUpdate(

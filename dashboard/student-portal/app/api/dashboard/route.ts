@@ -24,7 +24,7 @@ import { studentRepository } from 'placeprep-backend/src/repositories/student.re
 import { roadmapRepository } from 'placeprep-backend/src/repositories/roadmap.repository';
 import { questionRepository } from 'placeprep-backend/src/repositories/question.repository';
 import QuestionCompletion from 'placeprep-backend/src/models/QuestionCompletion';
-import mongoose from 'mongoose';
+import { isValidObjectId, toObjectId } from 'placeprep-backend/src/utils/objectid';
 import { successResponse } from 'placeprep-backend/src/utils/apiResponse';
 import { handleApiError } from 'placeprep-backend/src/utils/apiError';
 
@@ -44,13 +44,27 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       roadmapRepository.findByStudentId(user.userId),
     ]);
 
-    // BUG-T1 FIX: For each roadmap, fetch today's questions from the active week
+    // BUG-T1 FIX: For each roadmap, fetch today's questions from the active week.
+    // PERF FIX (10k users): completions used to be re-queried PER ROADMAP (N+1 on the
+    // hottest endpoint). One indexed query now feeds every roadmap below.
+    const completionDocs = await QuestionCompletion.find({ studentId: user.userId })
+      .select('questionId companySlug')
+      .lean();
+    const completedByCompany = new Map<string, Set<string>>();
+    for (const c of completionDocs as any[]) {
+      const slug = c.companySlug ?? '_none';
+      let set = completedByCompany.get(slug);
+      if (!set) { set = new Set<string>(); completedByCompany.set(slug, set); }
+      set.add(c.questionId.toString());
+    }
+
     const roadmaps = await Promise.all(roadmapDocs.map(async (r) => {
       // Find the currently active week
       const activeWeek = (r.weeks ?? []).find((w: any) => w.status === 'active');
 
       // Fetch top 5 questions from the active week's topic at this company
       let todayQs: any[] = [];
+      let tasksSource: 'plan' | 'extra' | 'none' = 'none';
       if (activeWeek) {
         try {
           const topicLabel = activeWeek.topicLabel as string;
@@ -63,22 +77,21 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           });
           let questions = result?.questions ?? [];
 
-          // Try 2: if exact match returns nothing, try any questions for this company
-          // (topicLabel may not match DB topics — e.g. "Arrays" vs "array")
+          // Try 2: if exact match returns nothing, try any questions for this company.
+          // HONESTY FIX: these are NOT the scheduled plan — flagged 'extra' so the UI
+          // labels them "Extra practice" instead of pretending they're Week-N Day-X tasks.
           if (questions.length === 0) {
             const fallback = await questionRepository.findMany({
               companySlug: r.companySlug,
               limit: 20,
             });
             questions = fallback?.questions ?? fallback ?? [];
+            tasksSource = questions.length > 0 ? 'extra' : 'none';
+          } else {
+            tasksSource = 'plan';
           }
 
-          // Get IDs of questions already completed by this student for this company
-          const completedDocs = await QuestionCompletion.find({
-            studentId: user.userId,
-            companySlug: r.companySlug,
-          }).select('questionId').lean();
-          const completedSet = new Set(completedDocs.map((c: any) => c.questionId.toString()));
+          const completedSet = completedByCompany.get(r.companySlug) ?? new Set<string>();
 
           // Show only incomplete questions, capped at 5
           const incompleteQs = (questions as any[]).filter((q: any) => !completedSet.has(q._id.toString()));
@@ -114,6 +127,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         weeksCommitted: r.weeksCommitted,
         isActive:       r.isActive,
         questions:      todayQs,                 // BUG-T1 FIX: THE MAIN MISSING PIECE — was always empty
+        tasksSource,                             // HONESTY FIX: 'plan' vs 'extra' labeling
       };
     }));
 
@@ -145,6 +159,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         companiesOnRoadmap: roadmaps.length,
         totalAssigned,                           // BUG-D3 FIX: real total questions, not count*20
         weeklyActivity:    stats.weeklyActivity, // BUG-D5 FIX: moved INTO stats (was at top-level recentActivity)
+        prepTargets:       stats.prepTargets,    // SINGLE SOURCE OF TRUTH for dashboard breakdown bars
+        // Codolio-style fields
+        todaySolved:       stats.todaySolved,
+        dailyGoal:         stats.dailyGoal,
+        dailyGoalPct:      stats.dailyGoalPct,
+        batchRank:         stats.batchRank,
+        yearlyActivity:    stats.yearlyActivity, // CRITICAL FIX: was omitted → Progress "Past Year" heatmap rendered ~91% empty
+        byDifficulty:      stats.byDifficulty,   // real difficulty split for dashboard cards
+        easySolved:        stats.easySolved,
+        mediumSolved:      stats.mediumSolved,
+        hardSolved:        stats.hardSolved,
         latestActivity:    stats.latestActivity, // also moved here for consistency
       },
       roadmaps,

@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from 'placeprep-backend/src/config/db';
+import { featureFlagService } from 'placeprep-backend/src/services/featureFlag.service';
 import { requireStudent } from 'placeprep-backend/src/utils/authMiddleware';
 import { studentService } from 'placeprep-backend/src/services/student.service';
 import { successResponse } from 'placeprep-backend/src/utils/apiResponse';
@@ -14,9 +15,11 @@ import StudentProfile from 'placeprep-backend/src/models/StudentProfile';
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
+    await featureFlagService.assertEnabled('student.leaderboard');
     const auth = await requireStudent(request);
     const { searchParams } = new URL(request.url);
     const batch = searchParams.get('batch') || undefined;
+    const search = searchParams.get('search') || undefined;
     // The client sends 'alltime' | 'monthly' | 'weekly', but studentService
     // matches on 'this-week' | 'this-month'. The period was also never passed
     // through, so every request fell into the unfiltered branch and "Monthly"
@@ -27,33 +30,33 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       : rawPeriod === 'weekly' || rawPeriod === 'this-week' ? 'this-week'
       : undefined;
 
-    const since: Date | undefined =
-      servicePeriod === 'this-month' ? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
-      : servicePeriod === 'this-week' ? new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
-      : undefined;
+    const leaderboard = await studentService.getLeaderboard(batch, servicePeriod, search);
+    type Entry = ReturnType<typeof studentService.getLeaderboard> extends Promise<(infer T)[]> ? T : never;
+    const withCurrentUser: (Entry & { isCurrentUser?: boolean })[] = leaderboard.map((entry) => ({
+      ...(entry as unknown as Entry),
+      isCurrentUser: entry.studentId === auth.userId,
+    } as Entry & { isCurrentUser?: boolean }));
 
-    const leaderboard = await studentService.getLeaderboard(batch, servicePeriod);
-    const withCurrentUser = leaderboard.map(entry => ({
-      ...entry,
-      isCurrentUser: entry.studentId === auth.userId
-    }));
-
-    // If current user is not in the top N, fetch their rank and append
+    // If current user is not in the top 100, append their entry.
+    // All-time: real rank via countDocuments. Window: honest "100+" placeholder
+    // (computing a true window rank would need another full aggregation — not
+    // worth the cost for a badge; the UI shows "100+" instead of a fake number).
     if (!withCurrentUser.some(entry => entry.isCurrentUser)) {
-      // BUG-36 FIX: Use statically-imported StudentProfile (no more dynamic import)
       const currentUserProfile = await StudentProfile.findOne({ userId: auth.userId });
-      
+
       if (currentUserProfile) {
-        const filter: any = { xpTotal: { $gt: currentUserProfile.xpTotal || 0 } };
-        if (batch) filter.batch = batch;
-        if (since) filter.updatedAt = { $gte: since };
-        const rank = await StudentProfile.countDocuments(filter) + 1;
-        
+        let rank: number | string = '100+';
+        if (!servicePeriod) {
+          const filter: any = { xpTotal: { $gt: currentUserProfile.xpTotal || 0 } };
+          if (batch) filter.batch = batch;
+          rank = await StudentProfile.countDocuments(filter) + 1;
+        }
+
         const nameParts = (currentUserProfile.fullName || '').trim().split(' ');
         const initials = nameParts.length >= 2
           ? `${nameParts[0][0]}${nameParts[nameParts.length - 1][0]}`.toUpperCase()
           : (currentUserProfile.fullName?.slice(0, 2) ?? 'ST').toUpperCase();
-          
+
         withCurrentUser.push({
           rank,
           studentId: currentUserProfile.userId.toString(),
@@ -62,6 +65,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           batch: currentUserProfile.batch,
           branch: currentUserProfile.branch,
           xp: currentUserProfile.xpTotal ?? 0,
+          windowScore: null,
+          lastActivity: currentUserProfile.lastActiveAt?.toISOString?.() ?? null,
           // BUG-11 FIX: tasksCompleted and doubtsRaised from real data on StudentProfile
           tasksCompleted: currentUserProfile.questionsCompletedCount ?? 0,
           doubtsRaised: currentUserProfile.doubtsRaisedCount ?? 0,

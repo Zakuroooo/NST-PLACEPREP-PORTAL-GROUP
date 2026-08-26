@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from 'placeprep-backend/src/config/db';
+import { featureFlagService } from 'placeprep-backend/src/services/featureFlag.service';
 import { requireFaculty } from 'placeprep-backend/src/utils/authMiddleware';
 import { facultyService } from 'placeprep-backend/src/services/faculty.service';
 import { successResponse } from 'placeprep-backend/src/utils/apiResponse';
@@ -17,6 +18,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const search = searchParams.get('search') || undefined;
 
     await connectDB();
+  await featureFlagService.assertEnabled('faculty.rankings');
     await requireFaculty(request);
     const data = await facultyService.getCompanyRankings({ timeframe, search });
     return successResponse({ companies: data });

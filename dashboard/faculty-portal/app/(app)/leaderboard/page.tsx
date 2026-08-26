@@ -1,4 +1,5 @@
 "use client";
+import { FeatureGate } from "@/lib/use-features";
 
 import { useState, useEffect } from "react";
 import {
@@ -48,7 +49,7 @@ function avatarGradient(initials: string) {
   return AVATAR_GRADIENTS[initials.charCodeAt(0) % AVATAR_GRADIENTS.length];
 }
 
-export default function FacultyLeaderboardPage() {
+function FacultyLeaderboardPageInner() {
   const [filterPeriod, setFilterPeriod] = useState<"All Time" | "Monthly">("All Time");
   const [searchQuery, setSearchQuery] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -330,5 +331,15 @@ export default function FacultyLeaderboardPage() {
         </div>
       )}
     </div>
+  );
+}
+
+
+// Admin feature-toggle gate (Feature Controls → faculty.leaderboard)
+export default function FacultyLeaderboardPageGate() {
+  return (
+    <FeatureGate feature="faculty.leaderboard" title="Leaderboard">
+      <FacultyLeaderboardPageInner />
+    </FeatureGate>
   );
 }

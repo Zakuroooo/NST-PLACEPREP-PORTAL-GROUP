@@ -8,6 +8,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from 'placeprep-backend/src/config/db';
+import { requireAuth } from 'placeprep-backend/src/utils/authMiddleware';
+import { featureFlagService } from 'placeprep-backend/src/services/featureFlag.service';
 import Question from 'placeprep-backend/src/models/Question';
 import { successResponse } from 'placeprep-backend/src/utils/apiResponse';
 import { handleApiError } from 'placeprep-backend/src/utils/apiError';
@@ -15,6 +17,8 @@ import { handleApiError } from 'placeprep-backend/src/utils/apiError';
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
+    await requireAuth(request); // defense-in-depth (middleware alone is not enough)
+    await featureFlagService.assertEnabled('student.practice');
     
     const counts = await Question.aggregate([
       { $group: { _id: '$roundType', count: { $sum: 1 } } }

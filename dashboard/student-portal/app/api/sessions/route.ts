@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from 'placeprep-backend/src/config/db';
+import { featureFlagService } from 'placeprep-backend/src/services/featureFlag.service';
 import { requireStudent } from 'placeprep-backend/src/utils/authMiddleware';
 import { sessionService } from 'placeprep-backend/src/services/session.service';
 import { studentRepository } from 'placeprep-backend/src/repositories/student.repository';
@@ -21,6 +22,8 @@ import {
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
+    await featureFlagService.assertEnabled('student.faculty_connect');
+    await featureFlagService.assertEnabled('student.sessions');
     const user = await requireStudent(request);
     const sessions = await sessionService.getStudentSessions(user.userId);
     return successResponse(sessions);

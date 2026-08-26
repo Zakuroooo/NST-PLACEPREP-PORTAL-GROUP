@@ -14,17 +14,33 @@ import type { NextConfig } from "next";
 const FACULTY_URL =
   process.env.NEXT_PUBLIC_FACULTY_PORTAL_URL ||
   process.env.NEXT_PUBLIC_FACULTY_URL ||
-  'https://nst-prep-portal-by-pranay-faculty-portal-aanchv5wk.vercel.app';
+  'http://localhost:3001';
 const ADMIN_URL =
   process.env.NEXT_PUBLIC_ADMIN_PORTAL_URL ||
   process.env.NEXT_PUBLIC_ADMIN_URL ||
-  'https://nst-prep-portal-by-pranay-admin-portal-fpdq0kwf2.vercel.app';
+  'http://localhost:3002';
 
 const nextConfig: NextConfig = {
   experimental: {
     externalDir: true,
   },
   transpilePackages: ["placeprep-backend"],
+  // ── Security headers ─────────────────────────────────────────────────
+  // Baseline hardening applied to every response. HSTS is handled by Vercel.
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },                    // clickjacking protection
+          { key: "X-Content-Type-Options", value: "nosniff" },           // MIME sniffing
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+          { key: "X-DNS-Prefetch-Control", value: "on" },                // faster favicon/logo fetches
+        ],
+      },
+    ];
+  },
   async rewrites() {
     return [
       // Proxy /faculty/* to the Faculty Portal, stripping the /faculty prefix.

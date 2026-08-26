@@ -20,7 +20,7 @@ import { requireStudent } from 'placeprep-backend/src/utils/authMiddleware';
 // QuestionCompletion uses `export default` (not named export) — import accordingly
 import QuestionCompletion from 'placeprep-backend/src/models/QuestionCompletion';
 import 'placeprep-backend/src/models/Question'; // Ensure Question model is registered before querying
-import mongoose from 'mongoose';
+import { isValidObjectId, toObjectId } from 'placeprep-backend/src/utils/objectid';
 import { successResponse } from 'placeprep-backend/src/utils/apiResponse';
 import { handleApiError } from 'placeprep-backend/src/utils/apiError';
 
@@ -30,7 +30,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const user = await requireStudent(request);
 
     // Validate userId before using it as ObjectId
-    if (!user.userId || !mongoose.isValidObjectId(user.userId)) {
+    if (!user.userId || !isValidObjectId(user.userId)) {
       return successResponse({ completedQuestions: [] });
     }
 

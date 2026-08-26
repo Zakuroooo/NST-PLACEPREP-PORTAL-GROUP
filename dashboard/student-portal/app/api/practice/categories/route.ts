@@ -4,15 +4,19 @@
  * Only counts verified, non-duplicate records so counts match what students can actually access.
  */
 
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import connectDB from 'placeprep-backend/src/config/db';
+import { requireAuth } from 'placeprep-backend/src/utils/authMiddleware';
+import { featureFlagService } from 'placeprep-backend/src/services/featureFlag.service';
 import Question from 'placeprep-backend/src/models/Question';
 import { successResponse } from 'placeprep-backend/src/utils/apiResponse';
 import { handleApiError } from 'placeprep-backend/src/utils/apiError';
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
+    await requireAuth(request); // defense-in-depth (middleware alone is not enough)
+    await featureFlagService.assertEnabled('student.practice');
 
     const rows = await Question.aggregate([
       { $match: { isDuplicate: { $ne: true }, verified: true } },

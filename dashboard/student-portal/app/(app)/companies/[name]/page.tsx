@@ -1,4 +1,6 @@
 "use client";
+import { CompanyLogo } from "@/components/ui";
+import { FeatureGate } from "@/lib/features";
 import { useState, use, useMemo, useEffect } from "react";
 import Link from "next/link";
 import {
@@ -48,7 +50,7 @@ function RoundAccordion({ group }: { group: RoundGroup }) {
       {/* Accordion header */}
       <button
         onClick={() => setOpen((o) => !o)}
-        className="w-full flex items-center gap-3 px-5 py-4 bg-gray-50 hover:bg-gray-100 transition-colors text-left"
+        className="w-full flex items-center gap-3 px-5 py-4 bg-gray-50 hover:bg-gray-100:bg-slate-800 transition-colors text-left"
         aria-expanded={open}
       >
         <div
@@ -88,7 +90,7 @@ function QuestionRow({ q }: { q: any }) {
     d === "Medium" ? "bg-blue-50 text-blue-700" : "bg-red-50 text-red-600";
 
   return (
-    <div className="flex items-center gap-3 px-5 py-3 hover:bg-gray-50 transition-colors group">
+    <div className="flex items-center gap-3 px-5 py-3 hover:bg-gray-50:bg-slate-800/60 transition-colors group">
       {/* Title */}
       <span className="flex-1 text-sm font-medium text-gray-900 truncate">{q.title}</span>
 
@@ -112,9 +114,6 @@ function QuestionRow({ q }: { q: any }) {
       {/* Hot */}
       {q.hot && <Flame className="w-4 h-4 text-orange-500 shrink-0" />}
 
-      {/* XP */}
-      <span className="text-xs text-amber-600 font-medium shrink-0">+{q.xp} XP</span>
-
       {/* External link */}
       {q.leetcodeUrl ? (
         <a
@@ -133,7 +132,7 @@ function QuestionRow({ q }: { q: any }) {
   );
 }
 
-export default function CompanyPage({ params }: { params: Promise<{ name: string }> }) {
+function CompanyPageInner({ params }: { params: Promise<{ name: string }> }) {
   const { name: slug } = use(params);
   
   const { data: companyRes, isLoading, error, mutate } = useCompany(slug);
@@ -145,15 +144,16 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
   // BUG-C9: standardized role values to match targetRoles on Question model
   const [role, setRole] = useState("SDE-1");
 
-  const [trendResult, setTrendResult] = useState<{ data: any[]; hasData: boolean } | null>(null);
-  const [trendLoading, setTrendLoading] = useState(false);
+  // Intel filters — drill down by interview round AND question type
+  const [roundFilter, setRoundFilter] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
 
+  const [trendResult, setTrendResult] = useState<{ data: any[]; hasData: boolean } | null>(null);
   // Fetch once when Trends tab first becomes active; cached in state so
   // switching tabs back and forth does not repeat the request.
   useEffect(() => {
     if (activeTab !== "Trends" || trendResult !== null) return;
     let cancelled = false;
-    setTrendLoading(true);
     fetch(`/api/companies/${slug}/trends`, { credentials: "include" })
       .then((r) => r.json())
       .then((d) => {
@@ -163,19 +163,36 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
         }
       })
       .catch(() => { if (!cancelled) setTrendResult({ data: [], hasData: false }); })
-      .finally(() => { if (!cancelled) setTrendLoading(false); });
     return () => { cancelled = true; };
   }, [activeTab, slug, trendResult]);
 
   const displayName = company?.name || (slug.charAt(0).toUpperCase() + slug.slice(1));
   const initial = displayName.charAt(0);
 
-  const roundQuestions: RoundGroup[] = useMemo(() => {
+  const roleFilteredQuestions = useMemo(() => {
     if (!company?.questions) return [];
     // Phase 3: filter by targetRoles[] if populated; fall back to show all when empty
-    const filtered = company.questions.filter((q: any) =>
+    return company.questions.filter((q: any) =>
       q.targetRoles?.length > 0 ? q.targetRoles.includes(role) : true
     );
+  }, [company?.questions, role]);
+
+  const availableRounds = useMemo(
+    () =>
+      Array.from(new Set<string>(roleFilteredQuestions.map((q: any) => q.roundType || "Coding"))).sort(),
+    [roleFilteredQuestions]
+  );
+  const availableTypes = useMemo(
+    () =>
+      Array.from(new Set<string>(roleFilteredQuestions.map((q: any) => q.questionType || "dsa"))).sort(),
+    [roleFilteredQuestions]
+  );
+
+  const roundQuestions: RoundGroup[] = useMemo(() => {
+    let filtered = roleFilteredQuestions;
+    if (roundFilter) filtered = filtered.filter((q: any) => (q.roundType || "Coding") === roundFilter);
+    if (typeFilter) filtered = filtered.filter((q: any) => (q.questionType || "dsa") === typeFilter);
+
     const grouped = filtered.reduce((acc: any, q: any) => {
       const rt = q.roundType || 'Coding';
       if (!acc[rt]) acc[rt] = [];
@@ -189,16 +206,33 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
       description: `Questions typical for ${type} rounds.`,
       questions: qs as any[]
     }));
-  }, [company?.questions, role]);
+  }, [roleFilteredQuestions, roundFilter, typeFilter]);
 
-  const totalQuestionCount = company?.questions?.filter((q: any) =>
-    q.targetRoles?.length > 0 ? q.targetRoles.includes(role) : true
-  ).length || 0;
+  const totalQuestionCount = roleFilteredQuestions.length;
 
   // A failed request used to fall through to "Company not found", which told
   // the user the company doesn't exist when the request had actually errored.
   if (error) return <ErrorState error={error} title="Couldn't load company details" onRetry={() => mutate()} />;
-  if (isLoading) return <div className="p-8 text-center text-gray-500">Loading company details...</div>;
+  if (isLoading) {
+    return (
+      <div className="max-w-6xl space-y-5">
+        <div className="h-4 w-48 rounded shimmer bg-gray-200/70 animate-pulse" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2 h-40 rounded-2xl bg-white border border-gray-200/80 p-6 space-y-4 animate-pulse">
+            <div className="flex items-center gap-4">
+              <div className="h-14 w-14 rounded-xl bg-gray-200/70 animate-pulse" />
+              <div className="space-y-2 flex-1"><div className="h-5 w-40 bg-gray-200/70 rounded animate-pulse" /><div className="h-3 w-56 bg-gray-100 rounded animate-pulse" /></div>
+            </div>
+            <div className="flex gap-2"><div className="h-9 w-36 bg-gray-100 rounded-xl animate-pulse" /><div className="h-9 w-32 bg-gray-50 rounded-xl animate-pulse" /></div>
+          </div>
+          <div className="h-40 rounded-2xl bg-white border border-gray-200/80 animate-pulse" />
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {[...Array(4)].map((_, i) => <div key={i} className="h-24 rounded-xl bg-white border border-gray-200/80 animate-pulse" />)}
+        </div>
+      </div>
+    );
+  }
   if (!company) return <div className="p-8 text-center text-red-500">Company not found</div>;
 
   const totalCircumference = 2 * Math.PI * 35;
@@ -288,14 +322,11 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
           estimated: true,
         };
       }
-      // Tier 3: no round data at all — proportional defaults, no caveat
+      // Tier 3: HONESTY FIX — there is genuinely no round data. The old code
+      // fabricated a 55/25/15/5 split and marked it as verified. Now we report
+      // zero segments so the card renders its honest empty state.
       return {
-        segments: [
-          { label: 'DSA',        color: 'bg-blue-600',  pct: 55 },
-          { label: 'Sys Design', color: 'bg-amber-400', pct: 25 },
-          { label: 'Behavioral', color: 'bg-green-500', pct: 15 },
-          { label: 'Domain',     color: 'bg-gray-300',  pct: 5  },
-        ],
+        segments: [],
         estimated: false,
       };
     })(),
@@ -317,13 +348,7 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
         <div className="lg:col-span-2 bg-white border border-gray-200 rounded-xl p-6">
           <div className="flex items-start gap-4">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={`https://www.google.com/s2/favicons?sz=64&domain=${slug}.com`}
-              alt={displayName}
-              className="w-14 h-14 rounded-xl shrink-0 object-contain bg-white border border-gray-100 p-1.5"
-              onError={(e) => { (e.target as HTMLImageElement).src = "https://www.google.com/s2/favicons?sz=64&domain=example.com"; }}
-            />
+<CompanyLogo name={slug} size={32} />
             <div className="flex-1">
               <h1 className="text-2xl font-bold text-gray-900">{displayName}</h1>
               <p className="text-sm text-gray-500 mt-1">Software Engineering Intelligence</p>
@@ -357,7 +382,7 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
             </Link>
             <Link
               href={`/roadmap?company=${slug}`}
-              className="border border-gray-300 text-gray-700 text-sm font-medium px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-gray-50 transition-colors"
+              className="border border-gray-300 text-gray-700 text-sm font-medium px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-gray-50:bg-slate-800/60 transition-colors"
             >
               <CheckCircle className="w-4 h-4" /> View Roadmap
             </Link>
@@ -460,6 +485,12 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
           {/* Interview DNA */}
           <div className="bg-white border border-gray-200 rounded-xl p-5">
             <h3 className="font-semibold text-gray-900 mb-4">Interview DNA</h3>
+            {intel.interviewDNA.segments.length === 0 ? (
+              <p className="text-xs text-gray-400 py-4 text-center">
+                No verified round-structure data for this company yet.
+              </p>
+            ) : (
+              <>
             <div className="h-6 rounded-full overflow-hidden flex mb-3">
               {intel.interviewDNA.segments.map((segment) => (
                 <div
@@ -483,6 +514,8 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
               <p className="mt-3 text-xs text-gray-400">
                 Estimated from question frequency in this dataset — not verified interview-round data.
               </p>
+            )}
+              </>
             )}
           </div>
 
@@ -585,13 +618,13 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
       {activeTab === "Questions" && (
         <div>
           {/* Header */}
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
             <div>
               <h2 className="text-base font-semibold text-gray-900">
                 {displayName} — Round-wise Questions
               </h2>
               <p className="text-xs text-gray-500 mt-0.5">
-                {totalQuestionCount} questions tagged for {displayName} • sorted by round order
+                {roundQuestions.reduce((s, g) => s + g.questions.length, 0)} of {totalQuestionCount} questions shown • filtered by round &amp; type
               </p>
             </div>
             <Link
@@ -602,9 +635,52 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
             </Link>
           </div>
 
-          {roundQuestions.length === 0 ? (
+          {/* Round + question-type filters */}
+          <div className="flex flex-wrap items-center gap-3 mb-4 bg-white border border-gray-200 rounded-xl px-4 py-3">
+            <span className="text-xs font-bold text-gray-400 uppercase tracking-widest shrink-0">Filters</span>
+
+            <select
+              value={roundFilter}
+              onChange={(e) => setRoundFilter(e.target.value)}
+              className="text-sm border border-gray-200 rounded-lg px-3 py-1.5 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700"
+              aria-label="Filter by interview round"
+            >
+              <option value="">All Rounds</option>
+              {availableRounds.map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </select>
+
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              className="text-sm border border-gray-200 rounded-lg px-3 py-1.5 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700"
+              aria-label="Filter by question type"
+            >
+              <option value="">All Question Types</option>
+              {availableTypes.map((t) => {
+                const label = String(t).replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+                return <option key={String(t)} value={String(t)}>{label}</option>;
+              })}
+            </select>
+
+            {(roundFilter || typeFilter) && (
+              <button
+                onClick={() => { setRoundFilter(""); setTypeFilter(""); }}
+                className="text-xs font-medium text-red-600 hover:text-red-700 ml-auto"
+              >
+                Clear filters ✕
+              </button>
+            )}
+          </div>
+
+          {roleFilteredQuestions.length === 0 ? (
             <div className="text-center py-16 text-gray-400 text-sm">
               No questions tagged yet for {displayName}. Check back soon.
+            </div>
+          ) : roundQuestions.length === 0 ? (
+            <div className="text-center py-16 text-gray-400 text-sm">
+              No questions match these filters — try clearing them.
             </div>
           ) : (
             roundQuestions.map((group) => (
@@ -618,7 +694,7 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
       {activeTab === "Trends" && (
         <div className="bg-white border border-gray-200 rounded-xl p-6">
           <h3 className="font-semibold text-gray-900 mb-6">Round-type Trends by Year</h3>
-          {(trendLoading || trendResult === null) ? (
+          {trendResult === null ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-400">
               <Loader2 className="w-4 h-4 animate-spin" /> Loading trend data…
             </div>
@@ -656,13 +732,7 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
           ) : company.experiences.map((exp: any, i: number) => (
             <div key={exp._id || i} className="bg-white border border-gray-200 rounded-xl p-5">
               <div className="flex items-center gap-3 mb-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={`https://www.google.com/s2/favicons?sz=64&domain=${slug}.com`}
-                  alt={displayName}
-                  className="w-8 h-8 rounded-lg shrink-0 object-contain bg-white border border-gray-100 p-1"
-                  onError={(e) => { (e.target as HTMLImageElement).src = "https://www.google.com/s2/favicons?sz=64&domain=example.com"; }}
-                />
+<CompanyLogo name={slug} size={32} />
                 <div>
                   <span className="font-medium text-gray-900 text-sm">{displayName}</span>
                   <span className="text-xs text-gray-500 ml-2">
@@ -694,18 +764,6 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
             </div>
           ))}
 
-          {/* View More CTA */}
-          {company.experiences && company.experiences.length >= 10 && (
-            <div className="text-center pt-2 pb-4">
-              <Link 
-                href={`/companies/${slug}/experiences`} 
-                className="text-sm font-medium text-blue-600 hover:text-blue-700"
-              >
-                View More Experiences →
-              </Link>
-            </div>
-          )}
-
           {/* Submit CTA */}
           <div className="border-2 border-dashed border-gray-200 rounded-xl p-6 text-center">
             <p className="text-sm text-gray-600 mb-3">
@@ -721,5 +779,14 @@ export default function CompanyPage({ params }: { params: Promise<{ name: string
         </div>
       )}
     </div>
+  );
+}
+
+// Admin feature-toggle gate (Feature Controls → student.companies)
+export default function CompanyPageGate(props: { params: Promise<{ name: string }> }) {
+  return (
+    <FeatureGate feature="student.companies" title="Company Intel">
+      <CompanyPageInner {...props} />
+    </FeatureGate>
   );
 }
