@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import useSWR, { mutate as globalMutate } from "swr";
 
 import { useDashboard, completeQuestion, fetcher, updateProfile } from "@/lib/hooks";
+import { getPracticeUrl, getPlatformInfo } from "@/lib/constants";
 import { CompanyLogo } from "@/components/ui";
 import ActivityHeatmap from "@/components/ActivityHeatmap";
 import { StatTile, ProgressRing, DifficultyDonut } from "@/components/Stats";
@@ -286,13 +287,24 @@ export default function DashboardPage() {
                           <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-amber-600">
                             <Zap className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />{q.xp}
                           </span>
-                          {q.leetcodeUrl ? (
-                            <a href={q.leetcodeUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
-                              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-gray-300 hover:text-blue-500" />
-                            </a>
-                          ) : (
-                            <ExternalLink className="h-3.5 w-3.5 shrink-0 text-gray-100" />
-                          )}
+                          {(() => {
+                            const practiceUrl = getPracticeUrl(q);
+                            return practiceUrl ? (
+                              <a
+                                href={practiceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                title={`Solve on ${getPlatformInfo(practiceUrl).name}`}
+                                aria-label={`Open ${q.title} on ${getPlatformInfo(practiceUrl).name}`}
+                                className="p-1 text-gray-300 hover:text-blue-500 rounded transition-colors shrink-0"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                            ) : (
+                              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-gray-100" />
+                            );
+                          })()}
                         </div>
                       ))}
                     </div>

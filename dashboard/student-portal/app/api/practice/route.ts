@@ -41,9 +41,8 @@ function normalizeQuestion(q: any) {
     companySlug:      q.companySlug,
     companyName:      q.companyName,
     sourceUrl:        q.sourceUrl ?? null,
-    // Only use the real leetcodeUrl — do NOT fall back to sourceUrl (which is a GitHub
-    // link for Phase 7 scraped records and would incorrectly trigger an external-link button)
-    leetcodeUrl:      q.leetcodeUrl ?? null,
+    practiceUrl:      q.leetcodeUrl || q.sourceUrl || null,
+    leetcodeUrl:      q.leetcodeUrl || q.sourceUrl || null,
     source:           q.source,
     verified:         q.verified ?? false,
     // Detail fields — all passed through for inline MCQ/answer rendering

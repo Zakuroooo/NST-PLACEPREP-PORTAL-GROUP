@@ -100,7 +100,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
             title:       q.problemSummary,
             difficulty:  q.difficulty,
             xp:          q.difficulty === 'Hard' ? 50 : q.difficulty === 'Medium' ? 25 : 10,
-            leetcodeUrl: q.leetcodeUrl ?? null,
+            leetcodeUrl: q.leetcodeUrl || q.sourceUrl || null,
+            practiceUrl: q.leetcodeUrl || q.sourceUrl || null,
+            sourceUrl:   q.sourceUrl ?? null,
           }));
         } catch (err: any) {
           console.error(`[dashboard] question lookup failed for ${r.companySlug}:`, err?.message);

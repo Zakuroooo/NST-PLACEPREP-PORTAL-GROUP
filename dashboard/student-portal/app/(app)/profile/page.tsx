@@ -939,7 +939,7 @@ function ProfilePageInner() {
     return {
       name: r.companyName || r.companySlug,
       pct: r.pctComplete || 0,
-      logo: r.companyLogoUrl || fallbackLogos[slug] || `https://logo.clearbit.com/${r.companySlug}.com`
+      logo: r.companyLogoUrl || fallbackLogos[slug] || `https://www.google.com/s2/favicons?domain=${r.companySlug}.com&sz=64`
     };
    })
   } : {}),

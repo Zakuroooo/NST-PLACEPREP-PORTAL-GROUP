@@ -20,12 +20,13 @@ function getCompanyLogoUrl(companyName: string): string {
     'Google': 'google.com', 'Amazon': 'amazon.com', 'Microsoft': 'microsoft.com',
     'Meta': 'meta.com', 'Apple': 'apple.com', 'Flipkart': 'flipkart.com',
     'Uber': 'uber.com', 'Oracle': 'oracle.com', 'Adobe': 'adobe.com',
-    'Goldman Sachs': 'goldmansachs.com', 'Infosys': 'infosys.com', 'TCS': 'tcs.com',
+    'Goldman Sachs': 'goldmansachs.com', 'Infosys': 'infosys.com', 'TCS': 'tata.com',
     'Razorpay': 'razorpay.com', 'Swiggy': 'swiggy.com', 'Paytm': 'paytm.com',
     'Wipro': 'wipro.com', 'Accenture': 'accenture.com', 'Deloitte': 'deloitte.com',
+    'Airtel': 'airtel.in', 'Netcracker': 'netcracker.com', 'Netcracker Technology': 'netcracker.com',
   };
   const domain = slugMap[companyName] || `${companyName.toLowerCase().replace(/\s+/g, '')}.com`;
-  return `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
+  return `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
 }
 
 // BUG-EX2 FIX: Fallback list used only if API fails to load; real list comes from useCompanies()
@@ -494,8 +495,8 @@ function SubmitContent() {
                     : "border-gray-200 hover:shadow-md"
                 }`}
               >
-                <div className="w-12 h-12 bg-white border border-gray-200 rounded-lg flex items-center justify-center p-2 mb-3 shadow-sm">
-                  <CompanyLogo name={c.name} size={40} />
+                <div className="mb-3">
+                  <CompanyLogo name={c.name} size={44} />
                 </div>
                 <p className="font-bold text-gray-900 text-sm">{c.name}</p>
                 <span className="text-[9px] uppercase tracking-wider text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full mt-2 font-bold shrink-0">
@@ -618,8 +619,8 @@ function SubmitContent() {
                 >
                   <div className="flex flex-col sm:flex-row sm:justify-between items-start gap-4">
                     <div className="flex gap-4">
-                      <div className="w-12 h-12 border border-gray-200 rounded-lg flex items-center justify-center p-2 shadow-sm bg-white shrink-0">
-                        <CompanyLogo name={exp.company} size={32} />
+                      <div className="shrink-0">
+                        <CompanyLogo name={exp.company} size={44} />
                       </div>
                       <div>
                         <h4 className="font-bold text-gray-900 text-base flex flex-wrap items-center gap-1.5">

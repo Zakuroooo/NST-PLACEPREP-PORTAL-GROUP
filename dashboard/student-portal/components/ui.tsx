@@ -15,10 +15,185 @@ function hashHue(s: string): number {
   return h;
 }
 
+const COMPANY_DOMAIN_MAP: Record<string, string> = {
+  "1kosmos": "1kosmos.com",
+  "6sense": "6sense.com",
+  "accelya": "accelya.com",
+  "accenture": "accenture.com",
+  "accolite": "accolitedigital.com",
+  "acko": "acko.com",
+  "acorns": "acorns.com",
+  "activision": "activision.com",
+  "adobe": "adobe.com",
+  "adp": "adp.com",
+  "aetion": "aetion.com",
+  "affinity": "affinity.co",
+  "affirm": "affirm.com",
+  "agoda": "agoda.com",
+  "airbnb": "airbnb.com",
+  "airbus": "airbus.com",
+  "airtel": "airtel.in",
+  "amazon": "amazon.com",
+  "amd": "amd.com",
+  "american-express": "americanexpress.com",
+  "american express": "americanexpress.com",
+  "apple": "apple.com",
+  "applied-materials": "appliedmaterials.com",
+  "arista": "arista.com",
+  "atlassian": "atlassian.com",
+  "bain": "bain.com",
+  "barclays": "barclays.com",
+  "bcg": "bcg.com",
+  "blinkit": "blinkit.com",
+  "bny-mellon": "bnymellon.com",
+  "bny mellon": "bnymellon.com",
+  "bnymellon": "bnymellon.com",
+  "booking": "booking.com",
+  "booking.com": "booking.com",
+  "byju": "byjus.com",
+  "byjus": "byjus.com",
+  "capgemini": "capgemini.com",
+  "cisco": "cisco.com",
+  "citadel": "citadel.com",
+  "citigroup": "citigroup.com",
+  "citi": "citi.com",
+  "cloudflare": "cloudflare.com",
+  "cohesity": "cohesity.com",
+  "coinbase": "coinbase.com",
+  "cred": "cred.club",
+  "credit-suisse": "credit-suisse.com",
+  "crowdstrike": "crowdstrike.com",
+  "curefit": "cult.fit",
+  "cultfit": "cult.fit",
+  "databricks": "databricks.com",
+  "de-shaw": "deshaw.com",
+  "d.e. shaw": "deshaw.com",
+  "deshaw": "deshaw.com",
+  "deloitte": "deloitte.com",
+  "deutsche-bank": "db.com",
+  "deutsche bank": "db.com",
+  "door-dash": "doordash.com",
+  "doordash": "doordash.com",
+  "dropbox": "dropbox.com",
+  "duolingo": "duolingo.com",
+  "ea": "ea.com",
+  "ebay": "ebay.com",
+  "epic-games": "epicgames.com",
+  "epic games": "epicgames.com",
+  "expedia": "expedia.com",
+  "ey": "ey.com",
+  "flipkart": "flipkart.com",
+  "gitlab": "gitlab.com",
+  "github": "github.com",
+  "goldman-sachs": "goldmansachs.com",
+  "goldman sachs": "goldmansachs.com",
+  "goldmansachs": "goldmansachs.com",
+  "google": "google.com",
+  "grab": "grab.com",
+  "hcl": "hcltech.com",
+  "hcltech": "hcltech.com",
+  "hubspot": "hubspot.com",
+  "ibm": "ibm.com",
+  "infosys": "infosys.com",
+  "intel": "intel.com",
+  "intuit": "intuit.com",
+  "jane-street": "janestreet.com",
+  "jane street": "janestreet.com",
+  "jpmorgan": "jpmorgan.com",
+  "jp-morgan": "jpmorgan.com",
+  "jp morgan": "jpmorgan.com",
+  "jpmorgan chase": "jpmorgan.com",
+  "kpmg": "kpmg.com",
+  "linkedin": "linkedin.com",
+  "lyft": "lyft.com",
+  "mastercard": "mastercard.com",
+  "mathworks": "mathworks.com",
+  "mckinsey": "mckinsey.com",
+  "media-net": "media.net",
+  "media.net": "media.net",
+  "meta": "meta.com",
+  "microsoft": "microsoft.com",
+  "morgan-stanley": "morganstanley.com",
+  "morgan stanley": "morganstanley.com",
+  "motorola": "motorola.com",
+  "myntra": "myntra.com",
+  "netflix": "netflix.com",
+  "nike": "nike.com",
+  "notion": "notion.so",
+  "nutanix": "nutanix.com",
+  "nvidia": "nvidia.com",
+  "nykaa": "nykaa.com",
+  "ola": "olacabs.com",
+  "oracle": "oracle.com",
+  "palantir": "palantir.com",
+  "paytm": "paytm.com",
+  "paypal": "paypal.com",
+  "phonepe": "phonepe.com",
+  "pinterest": "pinterest.com",
+  "postman": "postman.com",
+  "pwc": "pwc.com",
+  "qualcomm": "qualcomm.com",
+  "razorpay": "razorpay.com",
+  "reddit": "reddit.com",
+  "rippling": "rippling.com",
+  "robinhood": "robinhood.com",
+  "rubrik": "rubrik.com",
+  "salesforce": "salesforce.com",
+  "samsung": "samsung.com",
+  "sap": "sap.com",
+  "servicenow": "servicenow.com",
+  "shopify": "shopify.com",
+  "slack": "slack.com",
+  "snap": "snap.com",
+  "snowflake": "snowflake.com",
+  "spotify": "spotify.com",
+  "square": "squareup.com",
+  "stripe": "stripe.com",
+  "swiggy": "swiggy.com",
+  "target": "target.com",
+  "tcs": "tata.com",
+  "tata": "tata.com",
+  "tata consultancy services": "tata.com",
+  "tech-mahindra": "techmahindra.com",
+  "tech mahindra": "techmahindra.com",
+  "tesla": "tesla.com",
+  "tiktok": "tiktok.com",
+  "thoughtworks": "thoughtworks.com",
+  "twillio": "twilio.com",
+  "twilio": "twilio.com",
+  "twitter": "twitter.com",
+  "uber": "uber.com",
+  "visa": "visa.com",
+  "vmware": "vmware.com",
+  "walmart": "walmart.com",
+  "wells-fargo": "wellsfargo.com",
+  "wells fargo": "wellsfargo.com",
+  "wipro": "wipro.com",
+  "yandex": "yandex.com",
+  "zappos": "zappos.com",
+  "zepto": "zeptonow.com",
+  "zillow": "zillow.com",
+  "zoho": "zoho.com",
+  "zomato": "zomato.com",
+  "zynga": "zynga.com",
+  "netcracker": "netcracker.com",
+  "netcracker technology": "netcracker.com",
+  "netcracker-technology": "netcracker.com",
+};
+
+function resolveCompanyDomain(name: string): string {
+  const norm = (name || "").toLowerCase().trim();
+  if (COMPANY_DOMAIN_MAP[norm]) return COMPANY_DOMAIN_MAP[norm];
+  const slug = norm.replace(/[\s_]+/g, "-");
+  if (COMPANY_DOMAIN_MAP[slug]) return COMPANY_DOMAIN_MAP[slug];
+  if (norm.includes(".")) return norm;
+  const alphanumeric = norm.replace(/[^a-z0-9]/g, "");
+  return `${alphanumeric}.com`;
+}
+
 /**
- * CompanyLogo — REAL company logo via Clearbit (free, no key), with a
- * deterministic brand-gradient letter avatar as graceful fallback for
- * companies Clearbit doesn't know. Never renders a gray box.
+ * CompanyLogo — REAL company logo via high-res Google Favicon API, with a
+ * deterministic brand-gradient letter avatar as graceful fallback.
  */
 export function CompanyLogo({
   name,
@@ -30,22 +205,23 @@ export function CompanyLogo({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  const hue = hashHue(name.toLowerCase());
+  const hue = hashHue((name || "").toLowerCase());
   const initial = (name || "?").trim().charAt(0).toUpperCase();
-  const domain = `${name.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`;
+  const domain = resolveCompanyDomain(name);
+  const iconSize = 128;
 
-  if (!failed) {
+  if (!failed && domain) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={`https://logo.clearbit.com/${domain}`}
+        src={`https://www.google.com/s2/favicons?domain=${domain}&sz=${iconSize}`}
         alt={`${name} logo`}
         width={size}
         height={size}
         loading="lazy"
         onError={() => setFailed(true)}
-        className={`shrink-0 rounded-xl object-contain bg-white ring-1 ring-gray-200/70 ${className}`}
-        style={{ width: size, height: size, padding: size * 0.12 }}
+        className={`shrink-0 rounded-xl object-contain bg-white border border-gray-200/80 shadow-sm p-1.5 ${className}`}
+        style={{ width: size, height: size }}
       />
     );
   }

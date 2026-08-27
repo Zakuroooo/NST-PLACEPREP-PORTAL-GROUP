@@ -85,7 +85,17 @@ export interface RoadmapWeek {
   totalQuestions: number;
   doneQuestions: number;
   status: "done" | "active" | "locked";
-  questions: { id: number | string; title: string; diff: Difficulty; xp: number; leetcodeUrl?: string; done?: boolean }[];
+  questions: {
+    id: number | string;
+    title: string;
+    diff: Difficulty;
+    xp: number;
+    leetcodeUrl?: string;
+    practiceUrl?: string;
+    sourceUrl?: string;
+    url?: string;
+    done?: boolean;
+  }[];
   /** IDs of questions assigned to this week — deduped across weeks at read time */
   questionIds?: string[];
 }
@@ -102,4 +112,36 @@ export interface UserRoadmapCompany {
   roadmapId?: string;  // MongoDB _id of the Roadmap document — needed for weekly progress tracking
   weeks: RoadmapWeek[];
 }
+
+/**
+ * Resolves the direct solve/problem URL from any question object shape.
+ * Questions in MongoDB can store the problem link in `sourceUrl`, `leetcodeUrl`, `practiceUrl`, or `url`.
+ */
+export function getPracticeUrl(q: any): string | null {
+  if (!q) return null;
+  const rawUrl = q.practiceUrl || q.leetcodeUrl || q.sourceUrl || q.url || (typeof q.link === "string" ? q.link : null);
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Returns user-friendly platform metadata (label, name) for external problem links.
+ */
+export function getPlatformInfo(url: string | null | undefined): { name: string; host: string } {
+  if (!url) return { name: "Platform", host: "" };
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host.includes("leetcode")) return { name: "LeetCode", host };
+    if (host.includes("geeksforgeeks")) return { name: "GeeksforGeeks", host };
+    if (host.includes("hackerrank")) return { name: "HackerRank", host };
+    if (host.includes("codeforces")) return { name: "Codeforces", host };
+    if (host.includes("codechef")) return { name: "CodeChef", host };
+    if (host.includes("interviewbit")) return { name: "InterviewBit", host };
+    return { name: "Practice Platform", host };
+  } catch {
+    return { name: "Practice Platform", host: "" };
+  }
+}
+
 

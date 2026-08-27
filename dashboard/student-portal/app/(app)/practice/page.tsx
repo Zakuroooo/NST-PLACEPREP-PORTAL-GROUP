@@ -18,7 +18,7 @@ import {
   usePractice, usePracticeCategories, useTopics, useCompanies,
   useCompletedQuestions, usePracticeMyStats, completeQuestion,
 } from "@/lib/hooks";
-import { type Difficulty } from "@/lib/constants";
+import { type Difficulty, getPracticeUrl, getPlatformInfo } from "@/lib/constants";
 import ErrorState from "@/components/ErrorState";
 import { usePageTitle } from "@/lib/use-page-title";
 
@@ -143,16 +143,19 @@ function QuizModal({
           {solved && (
             <span className="text-xs bg-green-50 text-green-700 rounded px-1.5 py-0.5 font-medium">✓ Solved</span>
           )}
-          {!isMcq && question.leetcodeUrl && (
-            <a
-              href={question.leetcodeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs text-blue-600 hover:text-blue-700 inline-flex items-center gap-1"
-            >
-              Solve on LeetCode <ExternalLink className="w-3 h-3" />
-            </a>
-          )}
+          {(() => {
+            const practiceUrl = getPracticeUrl(question);
+            return practiceUrl ? (
+              <a
+                href={practiceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 font-semibold"
+              >
+                Solve on {getPlatformInfo(practiceUrl).name} <ExternalLink className="w-3 h-3" />
+              </a>
+            ) : null;
+          })()}
         </div>
 
         {/* Body */}
@@ -643,6 +646,24 @@ function PracticeContent() {
                     <span className={`text-xs font-semibold rounded-full px-2.5 py-1 shrink-0 ${diffBadge(q.diff)}`}>
                       {q.diff}
                     </span>
+
+                    {(() => {
+                      const practiceUrl = getPracticeUrl(q);
+                      return practiceUrl ? (
+                        <a
+                          href={practiceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 hover:text-blue-700 rounded-lg transition-colors shrink-0 group/link"
+                          title={`Solve on ${getPlatformInfo(practiceUrl).name}`}
+                          aria-label={`Open ${q.title} on ${getPlatformInfo(practiceUrl).name}`}
+                        >
+                          <span>Solve</span>
+                          <ExternalLink className="w-3.5 h-3.5 group-hover/link:translate-x-0.5 transition-transform" />
+                        </a>
+                      ) : null;
+                    })()}
                   </button>
                 );
               })}
