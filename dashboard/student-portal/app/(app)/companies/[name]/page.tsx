@@ -12,6 +12,7 @@ import {
   Legend, CartesianGrid,
 } from "recharts";
 import { useCompany } from "@/lib/hooks";
+import { getPracticeUrl, getPlatformInfo } from "@/lib/constants";
 import { TARGET_ROLES } from "placeprep-backend/src/constants/roles";
 import ErrorState from "@/components/ErrorState";
 
@@ -116,19 +117,23 @@ function QuestionRow({ q }: { q: any }) {
       <span className="text-xs text-amber-600 font-medium shrink-0">+{q.xp} XP</span>
 
       {/* External link */}
-      {q.leetcodeUrl ? (
-        <a
-          href={q.leetcodeUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`Open ${q.title} on LeetCode`}
-          className="opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
-        >
-          <ExternalLink className="w-4 h-4 text-blue-500 hover:text-blue-700" />
-        </a>
-      ) : (
-        <ExternalLink className="w-4 h-4 text-gray-200 shrink-0" />
-      )}
+      {(() => {
+        const practiceUrl = getPracticeUrl(q);
+        return practiceUrl ? (
+          <a
+            href={practiceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Open ${q.title} on ${getPlatformInfo(practiceUrl).name}`}
+            title={`Solve on ${getPlatformInfo(practiceUrl).name}`}
+            className="text-blue-500 hover:text-blue-700 hover:bg-blue-50 p-1 rounded-md transition-colors shrink-0"
+          >
+            <ExternalLink className="w-4 h-4" />
+          </a>
+        ) : (
+          <div className="w-4 shrink-0" />
+        );
+      })()}
     </div>
   );
 }

@@ -9,8 +9,8 @@ import {
 import { toast } from "sonner";
 import useSWR, { mutate as globalMutate } from "swr"; // BUG-FIX A2: import globalMutate for XP badge sync
 
-// BUG-T4 FIX: Import completeQuestion mutation
 import { useDashboard, completeQuestion, fetcher } from "@/lib/hooks";
+import { getPracticeUrl, getPlatformInfo } from "@/lib/constants";
 
 // BUG-D1 FIX: Replace unauthenticated local fetcher with credentialed one
 // The original `const fetcher = (url) => fetch(url)...` had no credentials,
@@ -329,18 +329,24 @@ export default function DashboardPage() {
                       }`}>
                         {q.difficulty}
                       </span>
-                      {q.leetcodeUrl ? (
-                        <a
-                          href={q.leetcodeUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <ExternalLink className="w-3.5 h-3.5 text-gray-400 shrink-0 hover:text-blue-500" />
-                        </a>
-                      ) : (
-                        <ExternalLink className="w-3.5 h-3.5 text-gray-200 shrink-0" />
-                      )}
+                      {(() => {
+                        const practiceUrl = getPracticeUrl(q);
+                        return practiceUrl ? (
+                          <a
+                            href={practiceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            title={`Solve on ${getPlatformInfo(practiceUrl).name}`}
+                            aria-label={`Open ${q.title} on ${getPlatformInfo(practiceUrl).name}`}
+                            className="p-1 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors shrink-0"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        ) : (
+                          <ExternalLink className="w-3.5 h-3.5 text-gray-200 shrink-0" />
+                        );
+                      })()}
                     </div>
                   ))}
                 </div>

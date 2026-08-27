@@ -82,13 +82,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
           // Show only incomplete questions, capped at 5
           const incompleteQs = (questions as any[]).filter((q: any) => !completedSet.has(q._id.toString()));
-          todayQs = incompleteQs.slice(0, 5).map((q: any) => ({
-            id:          q._id.toString(),
-            title:       q.problemSummary,
-            difficulty:  q.difficulty,
-            xp:          q.difficulty === 'Hard' ? 50 : q.difficulty === 'Medium' ? 25 : 10,
-            leetcodeUrl: q.leetcodeUrl ?? null,
-          }));
+          todayQs = incompleteQs.slice(0, 5).map((q: any) => {
+            const practiceUrl = q.leetcodeUrl || (q.sourceUrl && (q.sourceUrl.startsWith('http://') || q.sourceUrl.startsWith('https://')) ? q.sourceUrl : null);
+            return {
+              id:          q._id.toString(),
+              title:       q.problemSummary,
+              difficulty:  q.difficulty,
+              xp:          q.difficulty === 'Hard' ? 50 : q.difficulty === 'Medium' ? 25 : 10,
+              leetcodeUrl: practiceUrl,
+              practiceUrl: practiceUrl,
+            };
+          });
         } catch (err: any) {
           console.error(`[dashboard] question lookup failed for ${r.companySlug}:`, err?.message);
           todayQs = [];

@@ -15,6 +15,7 @@ import { rateLimit } from '@/lib/rateLimit';
 
 /** Normalize raw DB question → shape the frontend expects */
 function normalizeQuestion(q: any) {
+  const practiceUrl = q.leetcodeUrl || (q.sourceUrl && (q.sourceUrl.startsWith('http://') || q.sourceUrl.startsWith('https://')) ? q.sourceUrl : null);
   return {
     _id:              q._id,
     id:               q._id,
@@ -35,9 +36,8 @@ function normalizeQuestion(q: any) {
     companySlug:      q.companySlug,
     companyName:      q.companyName,
     sourceUrl:        q.sourceUrl ?? null,
-    // Only use the real leetcodeUrl — do NOT fall back to sourceUrl (which is a GitHub
-    // link for Phase 7 scraped records and would incorrectly trigger an external-link button)
-    leetcodeUrl:      q.leetcodeUrl ?? null,
+    leetcodeUrl:      practiceUrl,
+    practiceUrl:      practiceUrl,
     source:           q.source,
     verified:         q.verified ?? false,
     // Detail fields — all passed through for inline MCQ/answer rendering

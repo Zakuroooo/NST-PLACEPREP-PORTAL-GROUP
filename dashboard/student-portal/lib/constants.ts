@@ -85,7 +85,7 @@ export interface RoadmapWeek {
   totalQuestions: number;
   doneQuestions: number;
   status: "done" | "active" | "locked";
-  questions: { id: number | string; title: string; diff: Difficulty; xp: number; leetcodeUrl?: string; done?: boolean }[];
+  questions: { id: number | string; title: string; diff: Difficulty; xp: number; leetcodeUrl?: string; practiceUrl?: string; sourceUrl?: string; done?: boolean }[];
   /** IDs of questions assigned to this week — deduped across weeks at read time */
   questionIds?: string[];
 }
@@ -102,4 +102,36 @@ export interface UserRoadmapCompany {
   roadmapId?: string;  // MongoDB _id of the Roadmap document — needed for weekly progress tracking
   weeks: RoadmapWeek[];
 }
+
+/**
+ * Resolves the online problem URL for a question from any of its stored URL properties.
+ */
+export function getPracticeUrl(q?: { practiceUrl?: string | null; leetcodeUrl?: string | null; sourceUrl?: string | null; url?: string | null } | null | Record<string, unknown>): string | null {
+  if (!q) return null;
+  const target = q as Record<string, unknown>;
+  const raw = target.practiceUrl || target.leetcodeUrl || target.sourceUrl || target.url;
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    return trimmed;
+  }
+  return null;
+}
+
+/**
+ * Returns human-friendly platform info (e.g., LeetCode, GeeksforGeeks) for a practice URL.
+ */
+export function getPlatformInfo(url?: string | null): { name: string; shortName: string } {
+  if (!url) return { name: "Platform", shortName: "Solve" };
+  const lower = url.toLowerCase();
+  if (lower.includes("leetcode.com")) return { name: "LeetCode", shortName: "LeetCode" };
+  if (lower.includes("geeksforgeeks.org")) return { name: "GeeksforGeeks", shortName: "GFG" };
+  if (lower.includes("hackerrank.com")) return { name: "HackerRank", shortName: "HackerRank" };
+  if (lower.includes("hackerearth.com")) return { name: "HackerEarth", shortName: "HackerEarth" };
+  if (lower.includes("interviewbit.com")) return { name: "InterviewBit", shortName: "InterviewBit" };
+  if (lower.includes("codeforces.com")) return { name: "Codeforces", shortName: "Codeforces" };
+  if (lower.includes("codechef.com")) return { name: "CodeChef", shortName: "CodeChef" };
+  return { name: "External Platform", shortName: "Solve" };
+}
+
 

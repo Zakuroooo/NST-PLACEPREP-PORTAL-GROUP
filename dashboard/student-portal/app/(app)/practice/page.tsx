@@ -12,7 +12,7 @@ const IconMap: Record<string, React.ElementType> = {
 };
 
 import { usePractice, useCompanies, usePracticeCategories, useTopics } from "@/lib/hooks";
-import { type Difficulty } from "@/lib/constants";
+import { type Difficulty, getPracticeUrl, getPlatformInfo } from "@/lib/constants";
 import ErrorState from "@/components/ErrorState";
 
 // ── Category config (display metadata keyed by questionType) ─────────────────
@@ -152,17 +152,21 @@ function PracticeContent() {
   const rawQuestions: any[] = practiceData?.data ?? [];
   const meta = practiceData?.meta ?? null;
 
-  const allQuestions = rawQuestions.map((q: any) => ({
-    ...q,
-    id:          q._id ?? q.id,
-    title:       q.title       ?? q.problemSummary ?? "",
-    diff:        q.diff        ?? q.difficulty     ?? "",
-    xp:          q.xp          ?? q.xpValue        ?? 0,
-    topic:       q.topic       ?? q.topicTag       ?? "",
-    companies:   q.companies   ?? (q.companySlug ? [q.companySlug] : []),
-    hot:         q.hot         ?? q.isHot          ?? false,
-    leetcodeUrl: q.leetcodeUrl ?? null,
-  }));
+  const allQuestions = rawQuestions.map((q: any) => {
+    const practiceUrl = getPracticeUrl(q);
+    return {
+      ...q,
+      id:          q._id ?? q.id,
+      title:       q.title       ?? q.problemSummary ?? "",
+      diff:        q.diff        ?? q.difficulty     ?? "",
+      xp:          q.xp          ?? q.xpValue        ?? 0,
+      topic:       q.topic       ?? q.topicTag       ?? "",
+      companies:   q.companies   ?? (q.companySlug ? [q.companySlug] : []),
+      hot:         q.hot         ?? q.isHot          ?? false,
+      leetcodeUrl: practiceUrl,
+      practiceUrl: practiceUrl,
+    };
+  });
 
   const filteredQuestions = useMemo(() => {
     if (!activeQType) return [];
@@ -389,16 +393,18 @@ function PracticeContent() {
 
                     <span className="text-xs font-bold text-amber-600 shrink-0">+{q.xp} XP</span>
 
-                    {q.leetcodeUrl ? (
+                    {q.practiceUrl ? (
                       <a
-                        href={q.leetcodeUrl}
+                        href={q.practiceUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
-                        className="text-blue-600 hover:text-blue-700 shrink-0"
-                        aria-label={`Open ${q.title} on LeetCode`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 hover:text-blue-700 rounded-lg transition-colors shrink-0 group/link"
+                        title={`Solve on ${getPlatformInfo(q.practiceUrl).name}`}
+                        aria-label={`Open ${q.title} on ${getPlatformInfo(q.practiceUrl).name}`}
                       >
-                        <ExternalLink className="w-4 h-4" />
+                        <span>Solve</span>
+                        <ExternalLink className="w-3.5 h-3.5 group-hover/link:translate-x-0.5 transition-transform" />
                       </a>
                     ) : (
                       <div className="w-4 shrink-0" />
@@ -410,6 +416,26 @@ function PracticeContent() {
                   {/* Inline detail panel */}
                   {expandedId === q.id && (
                     <div className="px-16 pb-4 pt-3 bg-slate-50 border-t border-slate-100">
+                      {q.practiceUrl && (
+                        <div className="flex items-center justify-between p-3 mb-4 rounded-xl bg-white border border-blue-100 shadow-xs">
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-2 w-2 rounded-full bg-blue-600 animate-pulse" />
+                            <span className="text-xs font-semibold text-gray-800">
+                              Practice Problem on {getPlatformInfo(q.practiceUrl).name}
+                            </span>
+                          </div>
+                          <a
+                            href={q.practiceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 rounded-lg shadow-xs transition-colors"
+                          >
+                            <span>Open on {getPlatformInfo(q.practiceUrl).shortName}</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        </div>
+                      )}
                       {q.isMcq && q.options?.length > 0 ? (
                         <div>
                           <div className="space-y-1.5 mb-3">

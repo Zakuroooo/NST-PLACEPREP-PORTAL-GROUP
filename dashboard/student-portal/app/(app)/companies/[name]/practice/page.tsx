@@ -3,7 +3,7 @@ import { useState, useMemo, use } from "react";
 import Link from "next/link";
 import { ArrowLeft, ExternalLink, Search, X, SearchX, Flame } from "lucide-react";
 import { useCompany, usePractice, useRoadmap } from "@/lib/hooks";
-import { allTopics, type Difficulty, type RoundType } from "@/lib/constants";
+import { allTopics, type Difficulty, type RoundType, getPracticeUrl, getPlatformInfo } from "@/lib/constants";
 
 const diffBadge = (d: string) =>
   d === "Easy"   ? "bg-green-50 text-green-700 border border-green-200" :
@@ -253,19 +253,24 @@ export default function CompanyPracticePage({
 
                 <span className="text-xs font-bold text-amber-600 shrink-0">+{q.xp} XP</span>
 
-                {q.leetcodeUrl ? (
-                  <a
-                    href={q.leetcodeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-blue-600 hover:text-blue-700 shrink-0"
-                    aria-label={`Open ${q.title} on LeetCode`}
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                  </a>
-                ) : (
-                  <div className="w-4 shrink-0" />
-                )}
+                {(() => {
+                  const practiceUrl = getPracticeUrl(q);
+                  return practiceUrl ? (
+                    <a
+                      href={practiceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 hover:text-blue-700 rounded-lg transition-colors shrink-0 group/link"
+                      title={`Solve on ${getPlatformInfo(practiceUrl).name}`}
+                      aria-label={`Open ${q.title} on ${getPlatformInfo(practiceUrl).name}`}
+                    >
+                      <span>Solve</span>
+                      <ExternalLink className="w-3.5 h-3.5 group-hover/link:translate-x-0.5 transition-transform" />
+                    </a>
+                  ) : (
+                    <div className="w-4 shrink-0" />
+                  );
+                })()}
               </div>
             ))}
           </div>
